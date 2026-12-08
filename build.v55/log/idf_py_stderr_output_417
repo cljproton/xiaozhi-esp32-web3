@@ -1,0 +1,2 @@
+Command: cmake -G Ninja -DPYTHON_DEPS_CHECKED=1 -DPYTHON=/opt/esp/python_env/idf5.5_py3.12_env/bin/python -DESP_PLATFORM=1 -DBOARD_NAME=xingzhi-cube-1.54tft-wifi -DBOARD_TYPE=xingzhi-cube-1.54tft-wifi -DCCACHE_ENABLE=1 /project
+info: Choice BOARD_TYPE has multiple active selections. The last one will be used: BOARD_TYPE_XINGZHI_CUBE_1_54TFT_WIFI .

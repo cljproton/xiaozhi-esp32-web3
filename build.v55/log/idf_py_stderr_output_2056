@@ -1,0 +1,26 @@
+Command: cmake -G Ninja -DPYTHON_DEPS_CHECKED=1 -DPYTHON=/home/clj/.espressif/python_env/idf5.5_py3.10_env/bin/python -DESP_PLATFORM=1 -DCCACHE_ENABLE=0 /home/clj/xiaozhi-esp32-web3
+Submodule 'components/bootloader/subproject/components/micro-ecc/micro-ecc' (https://github.com/kmackay/micro-ecc.git) registered for path 'components/bootloader/subproject/components/micro-ecc/micro-ecc'
+Cloning into '/home/clj/esp-idf-v5.5/components/bootloader/subproject/components/micro-ecc/micro-ecc'...
+Submodule 'components/bt/controller/lib_esp32' (https://github.com/espressif/esp32-bt-lib.git) registered for path 'components/bt/controller/lib_esp32'
+Cloning into '/home/clj/esp-idf-v5.5/components/bt/controller/lib_esp32'...
+Submodule 'components/bt/controller/lib_esp32c2/esp32c2-bt-lib' (https://github.com/espressif/esp32c2-bt-lib.git) registered for path 'components/bt/controller/lib_esp32c2/esp32c2-bt-lib'
+Cloning into '/home/clj/esp-idf-v5.5/components/bt/controller/lib_esp32c2/esp32c2-bt-lib'...
+Submodule 'components/bt/controller/lib_esp32c3_family' (https://github.com/espressif/esp32c3-bt-lib.git) registered for path 'components/bt/controller/lib_esp32c3_family'
+Cloning into '/home/clj/esp-idf-v5.5/components/bt/controller/lib_esp32c3_family'...
+fatal: unable to access 'https://github.com/espressif/esp32c3-bt-lib.git/': gnutls_handshake() failed: The TLS connection was non-properly terminated.
+fatal: clone of 'https://github.com/espressif/esp32c3-bt-lib.git' into submodule path '/home/clj/esp-idf-v5.5/components/bt/controller/lib_esp32c3_family' failed
+Failed to clone 'components/bt/controller/lib_esp32c3_family'. Retry scheduled
+Cloning into '/home/clj/esp-idf-v5.5/components/bt/controller/lib_esp32c3_family'...
+fatal: unable to access 'https://github.com/espressif/esp32c3-bt-lib.git/': gnutls_handshake() failed: The TLS connection was non-properly terminated.
+fatal: clone of 'https://github.com/espressif/esp32c3-bt-lib.git' into submodule path '/home/clj/esp-idf-v5.5/components/bt/controller/lib_esp32c3_family' failed
+Failed to clone 'components/bt/controller/lib_esp32c3_family' a second time, aborting
+CMake Error at /home/clj/esp-idf-v5.5/tools/cmake/git_submodules.cmake:48 (message):
+  Git submodule init failed for components/bt/controller/lib_esp32c3_family
+Call Stack (most recent call first):
+  /home/clj/esp-idf-v5.5/tools/cmake/build.cmake:111 (git_submodule_check)
+  /home/clj/esp-idf-v5.5/tools/cmake/build.cmake:286 (__build_get_idf_git_revision)
+  /home/clj/esp-idf-v5.5/tools/cmake/idf.cmake:62 (__build_init)
+  /home/clj/esp-idf-v5.5/tools/cmake/project.cmake:29 (include)
+  CMakeLists.txt:12 (include)
+
+

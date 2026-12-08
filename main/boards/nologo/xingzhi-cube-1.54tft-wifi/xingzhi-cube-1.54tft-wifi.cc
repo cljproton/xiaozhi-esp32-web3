@@ -9,6 +9,10 @@
 #include "led/single_led.h"
 #include "assets/lang_config.h"
 #include "power_manager.h"
+#include "web3.h"
+#include "web3_mcp.h"
+#include "web3_ui.h"
+#include "web3_speaker.h"
 
 #include <esp_log.h>
 #include <esp_lcd_panel_vendor.h>
@@ -87,6 +91,12 @@ private:
             app.ToggleChatState();
         });
 
+        // 长按 BOOT 重新拉起管理页信息（网址 + 配对码）
+        boot_button_.OnLongPress([this]() {
+            power_save_timer_->WakeUp();
+            web3_ui::RequestInfo();
+        });
+
         volume_up_button_.OnClick([this]() {
             power_save_timer_->WakeUp();
             auto codec = GetAudioCodec();
@@ -100,6 +110,10 @@ private:
 
         volume_up_button_.OnLongPress([this]() {
             power_save_timer_->WakeUp();
+            if (web3_ui::IsHoldingsActive()) {
+                web3_ui::NextWallet();
+                return;
+            }
             GetAudioCodec()->SetOutputVolume(100);
             GetDisplay()->ShowNotification(Lang::Strings::MAX_VOLUME);
         });
@@ -117,6 +131,10 @@ private:
 
         volume_down_button_.OnLongPress([this]() {
             power_save_timer_->WakeUp();
+            if (web3_ui::IsHoldingsActive()) {
+                web3_ui::PrevWallet();
+                return;
+            }
             GetAudioCodec()->SetOutputVolume(0);
             GetDisplay()->ShowNotification(Lang::Strings::MUTED);
         });
@@ -150,6 +168,13 @@ private:
             DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY);
     }
 
+    void InitializeWeb3() {
+        RegisterWeb3McpTools();
+        web3::Start();
+        web3_ui::Start(display_);
+        StartWeb3NewsSpeaker();
+    }
+
 public:
     XINGZHI_CUBE_1_54TFT_WIFI() :
         boot_button_(BOOT_BUTTON_GPIO),
@@ -161,6 +186,9 @@ public:
         InitializeButtons();
         InitializeSt7789Display();
         GetBacklight()->RestoreBrightness();
+
+        // watch-only：私钥不入设备，AI 只能拿别名/币种/余额
+        InitializeWeb3();
     }
 
     virtual AudioCodec* GetAudioCodec() override {

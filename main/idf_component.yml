@@ -4,6 +4,7 @@ dependencies:
     version: ^1.1.0
     rules:
     - if: target in [esp32p4]
+  espressif/esp_websocket_client: ^1.8.0
   waveshare/esp_lcd_sh8601: 1.0.2
   espressif/esp_lcd_co5300: ^2.1.0
   espressif/esp_lcd_ili9341: ^2.1.0
@@ -60,7 +61,7 @@ dependencies:
     - if: target == esp32p4
       version: ^2.6.0
     - if: target in [esp32s3, esp32s31]
-    - if: target == esp32c5 && $CONFIG{BOARD_TYPE_WAVESHARE_ESP32_C5_TOUCH_LCD_3_5} == True
+    - if: target == esp32c5 && $CONFIG{BOARD_TYPE_WAVESHARE_ESP32_C5_TOUCH_LCD_2_8} == True
       version: ^2.5.0
 
   espressif/esp_image_effects:
@@ -174,3 +175,6 @@ dependencies:
   m5stack/m5pm1: ^1.0.7
 
   cube32esp/xpowerslib: ^0.3.3
+
+  espressif/mqtt: '*'
+  espressif/cjson: '*'

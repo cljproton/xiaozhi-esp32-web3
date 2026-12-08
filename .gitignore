@@ -1,5 +1,6 @@
 tmp/
-components/
+components/*
+!components/web3/
 managed_components/
 build/
 dist/
