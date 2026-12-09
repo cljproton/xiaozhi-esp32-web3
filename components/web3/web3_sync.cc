@@ -35,12 +35,12 @@ void SpeakItems(const std::vector<web3::NewsItem>& items, bool digest) {
         }
     } else {
         // 实时模式：逐条播报，每条包含标题+完整内容
+        // 播放端（web3_speaker）串行处理：合成→播放→等播放结束，再取下一条，
+        // 这里只负责入队，不丢任何一条。
         for (const auto& item : items) {
             std::string text = "快讯：" + item.source + "。" + item.text;
             ESP_LOGI(kTag, "news speak realtime: %s", item.source.c_str());
             web3::NotifyNewsText(text);
-            // 逐条播报间隔，避免 TTS 重叠
-            vTaskDelay(pdMS_TO_TICKS(500));
         }
     }
 }

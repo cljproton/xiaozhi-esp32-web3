@@ -21,7 +21,7 @@ constexpr const char* kCfgKey = "news_cfg";
 constexpr const char* kCacheKey = "news_cache";
 constexpr size_t kMaxItemsPerSource = 10;
 constexpr size_t kMaxSeen = 128;
-constexpr size_t kMaxPending = 20;
+constexpr size_t kMaxPending = 100;  // 队列加大，减少丢弃
 
 // 固定的源顺序，NewsJson 按它输出
 const char* const kSources[] = {"金色财经", "Odaily"};
@@ -151,6 +151,8 @@ void Store(const std::string& source, std::vector<Item> items) {
         MarkSeenLocked(key);
         if (g_pending.size() < kMaxPending) {
             g_pending.push_back({item.source, item.id, item.text});
+        } else {
+            ESP_LOGW(kTag, "pending queue full (%u), dropping news: %s", g_pending.size(), item.source.c_str());
         }
     }
     g_cache[source] = std::move(items);
