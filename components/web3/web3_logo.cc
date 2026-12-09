@@ -24,14 +24,16 @@ namespace {
 
 constexpr const char* kTag = "web3_logo";
 constexpr const char* kNvsNs = "web3";
-constexpr const char* kNvsPrefix = "logo_";
+// v2: 缓存为原始 RGBA；旧版本存过 RGB565/预乘 ARGB，前缀变化让旧缓存全部失效
+constexpr const char* kNvsPrefix = "logo2_";
 constexpr int kSize = 32;
 
 const char* const kSymbols[] = {"BTC", "ETH", "BNB", "SOL", "USDT", "USDC"};
 constexpr int kNumSymbols = 6;
 const char* const kIconBase = "https://cdn.jsdelivr.net/npm/cryptocurrency-icons@0.18.1/32/color/";
 
-static uint8_t g_pixels[kNumSymbols][kSize * kSize * 4];
+static uint8_t g_pixels[kNumSymbols][kSize * kSize * 4];  // 原始 RGBA
+static uint16_t g_rgb565[kNumSymbols][kSize * kSize];     // 合成到底色后的不透明 RGB565
 static lv_img_dsc_t g_icons[kNumSymbols];
 static bool g_ready[kNumSymbols] = {};
 static std::mutex g_mutex;
@@ -52,7 +54,7 @@ int IndexOf(const std::string& sym) {
 }
 std::string NvsKey(const std::string& sym) { return std::string(kNvsPrefix) + Lower(sym); }
 
-bool LoadFromNvs(int idx, std::vector<uint8_t>& px, lv_img_dsc_t& dsc) {
+bool LoadFromNvs(int idx, std::vector<uint8_t>& px) {
     std::string key = NvsKey(kSymbols[idx]);
     nvs_handle_t h;
     if (nvs_open(kNvsNs, NVS_READONLY, &h) != ESP_OK) return false;
@@ -64,14 +66,7 @@ bool LoadFromNvs(int idx, std::vector<uint8_t>& px, lv_img_dsc_t& dsc) {
     px.resize(len);
     err = nvs_get_blob(h, key.c_str(), px.data(), &len);
     nvs_close(h);
-    if (err != ESP_OK) return false;
-    dsc = {};
-    dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-    dsc.header.cf = LV_COLOR_FORMAT_ARGB8888_PREMULTIPLIED;
-    dsc.header.w = kSize; dsc.header.h = kSize; dsc.header.stride = kSize * 4;
-    dsc.data = px.data(); dsc.data_size = px.size();
-    dsc.header.flags = LV_IMAGE_FLAGS_PREMULTIPLIED;
-    return true;
+    return err == ESP_OK;
 }
 
 void SaveToNvs(int idx, const std::vector<uint8_t>& px) {
@@ -84,7 +79,7 @@ void SaveToNvs(int idx, const std::vector<uint8_t>& px) {
     if (err != ESP_OK) ESP_LOGW(kTag, "save %s failed: %s", kSymbols[idx], esp_err_to_name(err));
 }
 
-bool DownloadIcon(int idx, std::vector<uint8_t>& px, lv_img_dsc_t& dsc) {
+bool DownloadIcon(int idx, std::vector<uint8_t>& px) {
     std::string url = std::string(kIconBase) + Lower(kSymbols[idx]) + ".png";
     web3::AllowHost(url);
     std::string png;
@@ -99,58 +94,26 @@ bool DownloadIcon(int idx, std::vector<uint8_t>& px, lv_img_dsc_t& dsc) {
         return false;
     }
     px.resize(kSize * kSize * 4);
-    if (w == kSize && h == kSize) {
-        for (int y = 0; y < kSize; y++) {
-            for (int x = 0; x < kSize; x++) {
-                const unsigned char* p = decoded + (y * w + x) * 4;
-                // Premultiply alpha
-                uint8_t a = p[3];
-                uint8_t r = (p[0] * a) / 255;
-                uint8_t g = (p[1] * a) / 255;
-                uint8_t b = (p[2] * a) / 255;
-                size_t off = (static_cast<size_t>(y) * kSize + x) * 4;
-                // ARGB8888: little-endian = B, G, R, A in memory
-                px[off] = b;
-                px[off + 1] = g;
-                px[off + 2] = r;
-                px[off + 3] = a;
-            }
-        }
-    } else {
-        for (int y = 0; y < kSize; y++) {
-            for (int x = 0; x < kSize; x++) {
-                int sx = x * w / kSize;
-                int sy = y * h / kSize;
-                const unsigned char* p = decoded + (sy * w + sx) * 4;
-                uint8_t a = p[3];
-                uint8_t r = (p[0] * a) / 255;
-                uint8_t g = (p[1] * a) / 255;
-                uint8_t b = (p[2] * a) / 255;
-                size_t off = (static_cast<size_t>(y) * kSize + x) * 4;
-                px[off] = b;
-                px[off + 1] = g;
-                px[off + 2] = r;
-                px[off + 3] = a;
-            }
+    for (int y = 0; y < kSize; y++) {
+        for (int x = 0; x < kSize; x++) {
+            int sx = x * w / kSize;
+            int sy = y * h / kSize;
+            const unsigned char* p = decoded + (sy * w + sx) * 4;
+            size_t off = (static_cast<size_t>(y) * kSize + x) * 4;
+            px[off] = p[0];
+            px[off + 1] = p[1];
+            px[off + 2] = p[2];
+            px[off + 3] = p[3];
         }
     }
     free(decoded);
-    dsc = {};
-    dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-    dsc.header.cf = LV_COLOR_FORMAT_ARGB8888_PREMULTIPLIED;
-    dsc.header.w = kSize; dsc.header.h = kSize; dsc.header.stride = kSize * 4;
-    dsc.data = px.data(); dsc.data_size = px.size();
-    dsc.header.flags = LV_IMAGE_FLAGS_PREMULTIPLIED;
     return true;
 }
 
-void PutIcon(int idx, const std::vector<uint8_t>& px, lv_img_dsc_t& dsc) {
+void PutIcon(int idx, const std::vector<uint8_t>& px) {
     if (idx < 0 || px.size() != sizeof(g_pixels[idx])) return;
     std::lock_guard<std::mutex> lock(g_mutex);
     memcpy(g_pixels[idx], px.data(), px.size());
-    g_icons[idx] = dsc;
-    g_icons[idx].data = g_pixels[idx];
-    g_icons[idx].header.flags = LV_IMAGE_FLAGS_PREMULTIPLIED;
     g_ready[idx] = true;
 }
 
@@ -162,16 +125,23 @@ void FetchTask(void*) {
             if (g_ready[i]) continue;
         }
         std::vector<uint8_t> px;
-        lv_img_dsc_t dsc;
-        if (LoadFromNvs(i, px, dsc)) {
-            PutIcon(i, px, dsc);
+        if (LoadFromNvs(i, px)) {
+            PutIcon(i, px);
             ESP_LOGI(kTag, "%s loaded from NVS", kSymbols[i]);
-        } else if (DownloadIcon(i, px, dsc)) {
-            SaveToNvs(i, px);
-            PutIcon(i, px, dsc);
-            ESP_LOGI(kTag, "%s downloaded and cached", kSymbols[i]);
         } else {
-            ESP_LOGW(kTag, "%s failed (use letter badge)", kSymbols[i]);
+            bool ok = DownloadIcon(i, px);
+            if (!ok) {
+                // 开机阶段 TLS 偶发超时，稍后重试一次
+                vTaskDelay(pdMS_TO_TICKS(15000));
+                ok = DownloadIcon(i, px);
+            }
+            if (ok) {
+                SaveToNvs(i, px);
+                PutIcon(i, px);
+                ESP_LOGI(kTag, "%s downloaded and cached", kSymbols[i]);
+            } else {
+                ESP_LOGW(kTag, "%s failed (use letter badge)", kSymbols[i]);
+            }
         }
         vTaskDelay(pdMS_TO_TICKS(5000));
     }
@@ -182,13 +152,37 @@ void FetchTask(void*) {
 
 namespace web3_logo {
 
-const lv_img_dsc_t* GetIcon(const char* symbol) {
+const lv_img_dsc_t* GetIcon(const char* symbol, uint32_t bg_color) {
     if (symbol == nullptr) return nullptr;
     int idx = IndexOf(Upper(symbol));
     if (idx < 0) return nullptr;
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_ready[idx]) return nullptr;
-    return &g_icons[idx];
+
+    // 把 RGBA 图标合成到容器底色上，输出不透明 RGB565：
+    // 不依赖 LVGL 的 alpha 混合路径，任何显示格式下都稳定
+    const uint8_t* src = g_pixels[idx];
+    uint8_t br = (bg_color >> 16) & 0xff;
+    uint8_t bg = (bg_color >> 8) & 0xff;
+    uint8_t bb = bg_color & 0xff;
+    for (int i = 0; i < kSize * kSize; i++) {
+        uint32_t a = src[i * 4 + 3];
+        uint8_t r = (src[i * 4] * a + br * (255 - a)) / 255;
+        uint8_t g = (src[i * 4 + 1] * a + bg * (255 - a)) / 255;
+        uint8_t b = (src[i * 4 + 2] * a + bb * (255 - a)) / 255;
+        g_rgb565[idx][i] = lv_color_to_u16(lv_color_make(r, g, b));
+    }
+
+    lv_img_dsc_t& dsc = g_icons[idx];
+    dsc = {};
+    dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+    dsc.header.w = kSize;
+    dsc.header.h = kSize;
+    dsc.header.stride = kSize * 2;
+    dsc.data = reinterpret_cast<const uint8_t*>(g_rgb565[idx]);
+    dsc.data_size = sizeof(g_rgb565[idx]);
+    return &dsc;
 }
 
 void Prefetch() {
