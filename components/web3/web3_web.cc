@@ -244,7 +244,9 @@ button.on{background:rgba(140,255,107,.1);border-color:rgba(140,255,107,.35);col
         <label>屏幕翻页间隔（秒，默认 5）</label>
         <input id="scrpg" inputmode="numeric" placeholder="5">
         <div class="meta">持仓/地址页自动翻页；翻到最后会回到第一页。</div>
-        <div class="actions"><button onclick="saveScreenCfg()">保存屏幕设置</button></div>
+        <label>涨跌颜色（持仓页 24h%）</label>
+        <div class="color-row"><label>涨 <input type="color" id="upcol"></label><label>跌 <input type="color" id="dncol"></label></div>
+        <div class="actions"><button onclick="saveScreenCfg()">保存屏幕设置</button><button class="primary" onclick="saveColors()">保存颜色</button></div>
         <div class="divider"></div>
         <label>管理页配对码（6 位数字）</label>
         <input id="pin" placeholder="输入新的 6 位配对码" inputmode="numeric" maxlength="6">
@@ -314,6 +316,12 @@ function savePriceSource() {
 function saveScreenCfg() {
   const page_sec = parseInt(el('scrpg').value || '5', 10);
   post('/api/screen_cfg', {page_sec}).then(ok => { if (ok) tip('屏幕翻页间隔已保存'); });
+}
+
+function saveColors() {
+  const c = v => parseInt(v.replace('#',''), 16);
+  post('/api/colors', {up: c(el('upcol').value), down: c(el('dncol').value)})
+    .then(ok => { if (ok) tip('涨跌颜色已保存，刷新持仓页生效'); });
 }
 
 function testTts() {
@@ -397,6 +405,8 @@ async function load() {
     el('fiat').value = d.fiat || 'usd';
     el('cgbase').value = d.cg_base || '';
     el('scrpg').value = d.screen_page_sec || 5;
+    el('upcol').value = d.up_color || '#7CFF8A';
+    el('dncol').value = d.down_color || '#FF6F6A';
     if (d.news_cfg) {
       el('nrt').checked = !!d.news_cfg.realtime_enabled;
       el('ndg').checked = !!d.news_cfg.digest_enabled;
@@ -462,6 +472,19 @@ bool IsSixDigits(const std::string& pin) {
 
 constexpr const char* kNvsScreenPageKey = "scr_pg";
 constexpr int kDefaultScreenPageSec = 5;
+constexpr const char* kNvsUpColorKey = "col_up";
+constexpr const char* kNvsDownColorKey = "col_dn";
+constexpr uint32_t kDefaultUpColor = 0x7CFF8A;
+constexpr uint32_t kDefaultDownColor = 0xFF6F6A;
+
+uint32_t LoadColor(const char* key, uint32_t def) {
+    nvs_handle_t handle;
+    if (nvs_open(kNvsNamespace, NVS_READONLY, &handle) != ESP_OK) return def;
+    uint32_t value = 0;
+    esp_err_t err = nvs_get_u32(handle, key, &value);
+    nvs_close(handle);
+    return err == ESP_OK && value <= 0xFFFFFF ? value : def;
+}
 
 int LoadScreenPageSec() {
     nvs_handle_t handle;
@@ -621,7 +644,11 @@ esp_err_t HandleState(httpd_req_t* req) {
                        (web3::PinIsCustom() ? "true" : "false") + ",\"evm\":" +
                        web3::EvmConfigJson() + ",\"news_cfg\":" + news_cfg +
                        ",\"price_source\":\"" + web3::PriceSource() + "\",\"cg_base\":\"" + cg_esc + "\"" +
-                       ",\"screen_page_sec\":" + std::to_string(web3::ScreenPageSec()) + "}";
+                       ",\"screen_page_sec\":" + std::to_string(web3::ScreenPageSec());
+    char colors[64];
+    snprintf(colors, sizeof(colors), ",\"up_color\":\"#%06lX\",\"down_color\":\"#%06lX\"}",
+             (unsigned long)web3::UpColor(), (unsigned long)web3::DownColor());
+    json += colors;
     return SendJson(req, json);
 }
 
@@ -749,6 +776,27 @@ esp_err_t HandleScreenCfg(httpd_req_t* req) {
     cJSON_Delete(root);
     std::string error;
     return SendOk(req, web3::SetScreenPageSec(page_sec, error), error);
+}
+
+esp_err_t HandleColors(httpd_req_t* req) {
+    if (!Authorized(req)) {
+        return Deny(req);
+    }
+    std::string body;
+    if (!ReadBody(req, body)) {
+        return SendOk(req, false, "请求体无效");
+    }
+    cJSON* root = cJSON_Parse(body.c_str());
+    if (root == nullptr) {
+        return SendOk(req, false, "请求体无效");
+    }
+    cJSON* up = cJSON_GetObjectItem(root, "up");
+    cJSON* down = cJSON_GetObjectItem(root, "down");
+    uint32_t up_color = cJSON_IsNumber(up) && up->valuedouble >= 0 ? (uint32_t)up->valuedouble : kDefaultUpColor;
+    uint32_t down_color = cJSON_IsNumber(down) && down->valuedouble >= 0 ? (uint32_t)down->valuedouble : kDefaultDownColor;
+    cJSON_Delete(root);
+    std::string error;
+    return SendOk(req, web3::SetColors(up_color, down_color, error), error);
 }
 
 esp_err_t HandleTtsTest(httpd_req_t* req) {
@@ -925,6 +973,7 @@ bool StartWebServer() {
         {"/api/fiat", HTTP_POST, HandleFiat},
         {"/api/price_source", HTTP_POST, HandlePriceSource},
         {"/api/screen_cfg", HTTP_POST, HandleScreenCfg},
+        {"/api/colors", HTTP_POST, HandleColors},
         {"/api/tts_test", HTTP_POST, HandleTtsTest},
         {"/api/rpc", HTTP_POST, HandleRpcAdd},
         {"/api/rpc/delete", HTTP_POST, HandleRpcDelete},
@@ -1043,6 +1092,30 @@ bool SetScreenPageSec(int sec, std::string& err) {
         return false;
     }
     esp_err_t result = nvs_set_u8(handle, kNvsScreenPageKey, static_cast<uint8_t>(sec));
+    if (result == ESP_OK) result = nvs_commit(handle);
+    nvs_close(handle);
+    if (result != ESP_OK) {
+        err = "保存失败（NVS 空间不足）";
+        return false;
+    }
+    return true;
+}
+
+uint32_t UpColor() { return LoadColor(kNvsUpColorKey, kDefaultUpColor); }
+uint32_t DownColor() { return LoadColor(kNvsDownColorKey, kDefaultDownColor); }
+
+bool SetColors(uint32_t up, uint32_t down, std::string& err) {
+    if (up > 0xFFFFFF || down > 0xFFFFFF) {
+        err = "颜色值无效";
+        return false;
+    }
+    nvs_handle_t handle;
+    if (nvs_open(kNvsNamespace, NVS_READWRITE, &handle) != ESP_OK) {
+        err = "NVS 打开失败";
+        return false;
+    }
+    esp_err_t result = nvs_set_u32(handle, kNvsUpColorKey, up);
+    if (result == ESP_OK) result = nvs_set_u32(handle, kNvsDownColorKey, down);
     if (result == ESP_OK) result = nvs_commit(handle);
     nvs_close(handle);
     if (result != ESP_OK) {

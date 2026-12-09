@@ -344,6 +344,7 @@ const char* FiatSymbol() {
 }
 
 const char* PriceSource() { return "oracle"; }
+// 兼容旧管理页字段；不再用于任何行情请求。
 std::string CoinGeckoBaseUrl() { return ""; }
 
 bool SetPriceSource(const std::string& /*source*/, const std::string& /*cg_base*/, std::string& /*err*/) {
@@ -429,59 +430,7 @@ std::vector<double> PriceHistory7d(const std::string& coin) {
     return out;
 }
 
-bool PreloadPriceHistory() {
-    std::vector<std::string> ids = CollectCoinIds();
-    if (ids.empty()) return true;
-    
-    std::string list;
-    for (const auto& id : ids) {
-        if (!list.empty()) list += ",";
-        list += id;
-    }
-    
-    std::string url = CoinGeckoBaseUrl() + "/api/v3/coins/markets?vs_currency=usd&ids=" + list + "&order=market_cap_desc&per_page=250&page=1&sparkline=true&price_change_percentage=7d";
-    std::string body;
-    if (!HttpGet(url, body)) {
-        return false;
-    }
-    
-    cJSON* root = cJSON_Parse(body.c_str());
-    if (root == nullptr) return false;
-    
-    std::lock_guard<std::mutex> lock(g_mutex);
-    for (cJSON* item = root->child; item != nullptr; item = item->next) {
-        cJSON* id = cJSON_GetObjectItem(item, "id");
-        cJSON* sparkline = cJSON_GetObjectItem(item, "sparkline_in_7d");
-        if (!cJSON_IsString(id) || !cJSON_IsObject(sparkline)) continue;
-        
-        cJSON* prices = cJSON_GetObjectItem(sparkline, "price");
-        if (!cJSON_IsArray(prices)) continue;
-        
-        std::vector<Sample> samples;
-        int total = cJSON_GetArraySize(prices);
-        int step = total > 42 ? total / 42 : 1;
-        uint32_t now_sec = static_cast<uint32_t>(time(nullptr));
-        if (now_sec < 1700000000U) {
-            now_sec = 1700000000U;
-        }
-        
-        for (int i = 0; i < total; i += step) {
-            cJSON* price_item = cJSON_GetArrayItem(prices, i);
-            if (!cJSON_IsNumber(price_item)) continue;
-            Sample s;
-            s.ts = now_sec - 7 * 24 * 3600 + (uint32_t)((i * 7.0 * 24 * 3600) / total);
-            s.cents = static_cast<int32_t>(price_item->valuedouble * 10000.0);
-            if (s.cents > 0) samples.push_back(s);
-        }
-        
-        if (!samples.empty()) {
-            g_history[id->valuestring] = std::move(samples);
-        }
-    }
-    cJSON_Delete(root);
-    return !g_history.empty();
-}
-
+// 7 天历史由 RecordSample() 从 Chainlink 预言机价格本地积累，首次开机后逐步填充。
 bool RefreshPrices() {
     LoadConfig();
     std::vector<std::string> ids = CollectCoinIds();

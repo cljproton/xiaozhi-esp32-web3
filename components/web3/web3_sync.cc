@@ -50,13 +50,6 @@ void SyncTask(void*) {
     esp_sntp_setservername(1, "time.google.com");
     esp_sntp_init();
 
-    // 预加载 7 天价格历史（首次启动时）
-    static bool history_loaded = false;
-    if (!history_loaded) {
-        history_loaded = true;
-        web3::PreloadPriceHistory();
-    }
-
     int64_t next_full = 0;
     int64_t next_news = 0;
     int64_t next_digest = 0;

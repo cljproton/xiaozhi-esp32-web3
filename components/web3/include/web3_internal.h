@@ -89,7 +89,6 @@ bool RefreshPrices();
 bool PriceOf(const std::string& coin, double& price, double& change);
 std::vector<double> PriceHistory7d(const std::string& coin);
 bool Has24hHistory(const std::string& coin);
-bool PreloadPriceHistory();
 
 // TTS
 bool TtsSynthesizeOgg(const std::string& text, const std::string& voice, int speed,

@@ -429,7 +429,7 @@ std::vector<WalletCard> BuildWalletCards() {
             fiat.left = "≈ " + FormatFiat(unit_price);  // 当前单价，不是持仓估值
             if (web3::Has24hHistory(h.coin_id)) {
                 fiat.right = FormatPct(h.change);
-                fiat.right_color = h.change < 0 ? 0xFF6F6A : 0x7CFF8A;
+                fiat.right_color = h.change < 0 ? web3::DownColor() : web3::UpColor();
             } else {
                 fiat.right = "--%";
                 fiat.right_color = 0x8D9893;
@@ -576,7 +576,7 @@ void SetSparkline(int idx, const std::string& coin_id, bool visible) {
     }
     lv_line_set_points(g_ui.row_chart[idx], g_ui.chart_pts[idx], static_cast<uint32_t>(count));
     bool up = hist[n - 1] >= hist[start];
-    lv_obj_set_style_line_color(g_ui.row_chart[idx], C(up ? 0x7CFF8A : 0xFF6F6A), 0);
+    lv_obj_set_style_line_color(g_ui.row_chart[idx], C(up ? web3::UpColor() : web3::DownColor()), 0);
     lv_obj_clear_flag(g_ui.row_chart[idx], LV_OBJ_FLAG_HIDDEN);
 }
 

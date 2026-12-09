@@ -24,14 +24,15 @@ namespace {
 constexpr const char* kTag = "web3_logo";
 constexpr const char* kNvsNs = "web3";
 constexpr const char* kNvsPrefix = "logo_";
-constexpr int kSize = 20;
+constexpr int kSize = 16;
 
 const char* const kSymbols[] = {"BTC", "ETH", "BNB", "SOL", "USDT", "USDC"};
 constexpr int kNumSymbols = 6;
 const char* const kIconBase = "https://cdn.jsdelivr.net/npm/cryptocurrency-icons@0.18.1/32/color/";
 
 // 固定静态存储：指针永久稳定，避免 LVGL 持有失效指针导致花屏
-static uint8_t g_pixels[kNumSymbols][kSize * kSize * 2];
+// RGB565A8: color plane (w*h*2) followed by alpha plane (w*h)
+static uint8_t g_pixels[kNumSymbols][kSize * kSize * 3];
 static lv_img_dsc_t g_icons[kNumSymbols];
 static bool g_ready[kNumSymbols] = {};
 static std::mutex g_mutex;
@@ -58,7 +59,7 @@ bool LoadFromNvs(int idx, std::vector<uint8_t>& px, lv_img_dsc_t& dsc) {
     if (nvs_open(kNvsNs, NVS_READONLY, &h) != ESP_OK) return false;
     size_t len = 0;
     esp_err_t err = nvs_get_blob(h, key.c_str(), nullptr, &len);
-    if (err != ESP_OK || len != static_cast<size_t>(kSize * kSize * 2)) {
+    if (err != ESP_OK || len != static_cast<size_t>(kSize * kSize * 3)) {
         nvs_close(h); return false;
     }
     px.resize(len);
@@ -67,7 +68,7 @@ bool LoadFromNvs(int idx, std::vector<uint8_t>& px, lv_img_dsc_t& dsc) {
     if (err != ESP_OK) return false;
     dsc = {};
     dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-    dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+    dsc.header.cf = LV_COLOR_FORMAT_RGB565A8;
     dsc.header.w = kSize; dsc.header.h = kSize; dsc.header.stride = kSize * 2;
     dsc.data = px.data(); dsc.data_size = px.size();
     return true;
@@ -97,27 +98,23 @@ bool DownloadIcon(int idx, std::vector<uint8_t>& px, lv_img_dsc_t& dsc) {
         if (decoded) free(decoded);
         return false;
     }
-    px.resize(kSize * kSize * 2);
+    px.resize(kSize * kSize * 3);
+    const size_t alpha_off = kSize * kSize * 2;  // RGB565 plane then A8 plane
     for (int y = 0; y < kSize; y++) {
         for (int x = 0; x < kSize; x++) {
             unsigned sx = static_cast<unsigned>(x) * w / kSize;
             unsigned sy = static_cast<unsigned>(y) * h / kSize;
             unsigned char* p = decoded + (sy * w + sx) * 4;
-            uint8_t a = p[3];
-            // Proper alpha blending with dark background
-            uint8_t bg_r = 0x0A, bg_g = 0x0F, bg_b = 0x13;
-            uint8_t r = (a * p[0] + (255 - a) * bg_r) / 255;
-            uint8_t g = (a * p[1] + (255 - a) * bg_g) / 255;
-            uint8_t b = (a * p[2] + (255 - a) * bg_b) / 255;
-            uint16_t v = static_cast<uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
-            size_t off = (static_cast<size_t>(y) * kSize + x) * 2;
-            px[off] = v & 0xff; px[off + 1] = v >> 8;
+            uint16_t v = static_cast<uint16_t>(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3));
+            size_t color = (static_cast<size_t>(y) * kSize + x) * 2;
+            px[color] = v & 0xff; px[color + 1] = v >> 8;
+            px[alpha_off + y * kSize + x] = p[3];
         }
     }
     free(decoded);
     dsc = {};
     dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-    dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+    dsc.header.cf = LV_COLOR_FORMAT_RGB565A8;
     dsc.header.w = kSize; dsc.header.h = kSize; dsc.header.stride = kSize * 2;
     dsc.data = px.data(); dsc.data_size = px.size();
     return true;

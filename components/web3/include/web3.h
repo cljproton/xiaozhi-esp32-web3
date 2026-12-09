@@ -56,6 +56,11 @@ bool SetPin(const std::string& pin, std::string& err);
 int ScreenPageSec();
 bool SetScreenPageSec(int sec, std::string& err);
 
+// 涨跌颜色（0xRRGGBB），默认涨 0x7CFF8A / 跌 0xFF6F6A
+uint32_t UpColor();
+uint32_t DownColor();
+bool SetColors(uint32_t up, uint32_t down, std::string& err);
+
 // 新闻语音播报配置（Edge TTS，无需密钥）
 struct NewsBroadcastConfig {
     bool realtime_enabled = false;
