@@ -141,6 +141,9 @@ button.on{background:rgba(140,255,107,.1);border-color:rgba(140,255,107,.35);col
 .warn{color:var(--warn);font-size:12px}
 .check{display:flex;gap:10px;align-items:flex-start;margin:10px 0;color:#d7e0da;font-size:14px}
 .check input{width:auto;margin-top:2px;accent-color:#8cff6b}
+.radio-group{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0}
+.radio{display:flex;gap:8px;align-items:center;cursor:pointer;font-size:14px;color:#d7e0da}
+.radio input{width:auto;accent-color:#8cff6b;transform:scale(1.15)}
 .divider{height:1px;background:var(--line2);margin:14px 0}
 .empty{color:var(--muted);font-size:13px;padding:8px 0}
 .foot{margin-top:10px;color:#6f7a75;font-size:12px}
@@ -211,12 +214,19 @@ button.on{background:rgba(140,255,107,.1);border-color:rgba(140,255,107,.35);col
       <div class="panel">
         <div class="ph"><h2>新闻语音播报</h2><div class="hint">Edge TTS · 无密钥</div></div>
         <div class="meta">设备空闲时才朗读，不打断对话。实时=发现新快讯就读；定时=按间隔汇总读。</div>
-        <label class="check"><input type="checkbox" id="nrt"><span>实时播报新快讯</span></label>
-        <label>实时轮询间隔（秒，默认 120）</label>
-        <input id="npoll" inputmode="numeric" placeholder="120">
-        <label class="check"><input type="checkbox" id="ndg"><span>定时汇总播报</span></label>
-        <label>汇总间隔（分钟，默认 60）</label>
-        <input id="ndmin" inputmode="numeric" placeholder="60">
+        <div class="radio-group">
+          <label class="radio"><input type="radio" name="news_mode" id="nrt" value="realtime"><span>实时播报</span></label>
+          <label class="radio"><input type="radio" name="news_mode" id="ndg" value="digest"><span>定时汇总</span></label>
+          <label class="radio"><input type="radio" name="news_mode" id="noff" value="off"><span>关闭</span></label>
+        </div>
+        <div id="realtime_settings" style="margin-left: 24px;">
+          <label>实时轮询间隔（秒，默认 120）</label>
+          <input id="npoll" inputmode="numeric" placeholder="120">
+        </div>
+        <div id="digest_settings" style="margin-left: 24px;">
+          <label>汇总间隔（分钟，默认 60）</label>
+          <input id="ndmin" inputmode="numeric" placeholder="60">
+        </div>
         <label>音色（Edge voice）</label>
         <input id="nvoice" placeholder="zh-CN-XiaoxiaoNeural">
         <label>语速（-50 到 50，默认 0）</label>
@@ -245,7 +255,10 @@ button.on{background:rgba(140,255,107,.1);border-color:rgba(140,255,107,.35);col
         <input id="scrpg" inputmode="numeric" placeholder="5">
         <div class="meta">持仓/地址页自动翻页；翻到最后会回到第一页。</div>
         <label>涨跌颜色（持仓页 24h%）</label>
-        <div class="color-row"><label>涨 <input type="color" id="upcol"></label><label>跌 <input type="color" id="dncol"></label></div>
+        <div class="radio-group">
+          <label class="radio"><input type="radio" name="color_mode" id="c_cn" value="cn"><span>红涨绿跌 (中国)</span></label>
+          <label class="radio"><input type="radio" name="color_mode" id="c_us" value="us"><span>绿涨红跌 (国际)</span></label>
+        </div>
         <div class="actions"><button onclick="saveScreenCfg()">保存屏幕设置</button><button class="primary" onclick="saveColors()">保存颜色</button></div>
         <div class="divider"></div>
         <label>管理页配对码（6 位数字）</label>
@@ -319,9 +332,8 @@ function saveScreenCfg() {
 }
 
 function saveColors() {
-  const c = v => parseInt(v.replace('#',''), 16);
-  post('/api/colors', {up: c(el('upcol').value), down: c(el('dncol').value)})
-    .then(ok => { if (ok) tip('涨跌颜色已保存，刷新持仓页生效'); });
+  const mode = document.querySelector('input[name="color_mode"]:checked')?.value || 'cn';
+  post('/api/colors', {mode}).then(ok => { if (ok) tip('涨跌颜色已保存，刷新持仓页生效'); });
 }
 
 function testTts() {
@@ -338,10 +350,11 @@ function setPin() {
   });
 }
 function saveNewsCfg() {
+  const mode = document.querySelector('input[name="news_mode"]:checked')?.value || 'off';
   post('/api/news_cfg', {
-    realtime_enabled: el('nrt').checked,
+    realtime_enabled: mode === 'realtime',
+    digest_enabled: mode === 'digest',
     poll_sec: parseInt(el('npoll').value || '120', 10),
-    digest_enabled: el('ndg').checked,
     digest_min: parseInt(el('ndmin').value || '60', 10),
     voice: el('nvoice').value.trim() || 'zh-CN-XiaoxiaoNeural',
     speed: parseInt(el('nspeed').value || '0', 10)
@@ -405,11 +418,10 @@ async function load() {
     el('fiat').value = d.fiat || 'usd';
     el('cgbase').value = d.cg_base || '';
     el('scrpg').value = d.screen_page_sec || 5;
-    el('upcol').value = d.up_color || '#7CFF8A';
-    el('dncol').value = d.down_color || '#FF6F6A';
+    const cmode = (d.up_color === 0xFF6F6A && d.down_color === 0x7CFF8A) ? 'us' : 'cn';
+    el(cmode === 'cn' ? 'c_cn' : 'c_us').checked = true;
     if (d.news_cfg) {
-      el('nrt').checked = !!d.news_cfg.realtime_enabled;
-      el('ndg').checked = !!d.news_cfg.digest_enabled;
+      el(d.news_cfg.realtime_enabled ? 'nrt' : (d.news_cfg.digest_enabled ? 'ndg' : 'noff')).checked = true;
       el('npoll').value = d.news_cfg.poll_sec || 120;
       el('ndmin').value = d.news_cfg.digest_min || 60;
       el('nvoice').value = d.news_cfg.voice || 'zh-CN-XiaoxiaoNeural';
@@ -628,10 +640,10 @@ esp_err_t HandleState(httpd_req_t* req) {
     auto nc = web3::GetNewsBroadcastConfig();
     char news_cfg[320];
     snprintf(news_cfg, sizeof(news_cfg),
-             "{\"realtime_enabled\":%s,\"poll_sec\":%d,\"digest_enabled\":%s,\"digest_min\":%d,\"voice\":\"%s\",\"speed\":%d,\"read_title_only\":%s}",
+             "{\"realtime_enabled\":%s,\"poll_sec\":%d,\"digest_enabled\":%s,\"digest_min\":%d,\"voice\":\"%s\",\"speed\":%d}",
              nc.realtime_enabled ? "true" : "false", nc.poll_sec,
              nc.digest_enabled ? "true" : "false", nc.digest_min,
-             nc.voice.c_str(), nc.speed, nc.read_title_only ? "true" : "false");
+             nc.voice.c_str(), nc.speed);
     std::string cg = web3::CoinGeckoBaseUrl();
     std::string cg_esc;
     for (char c : cg) {
@@ -790,10 +802,13 @@ esp_err_t HandleColors(httpd_req_t* req) {
     if (root == nullptr) {
         return SendOk(req, false, "请求体无效");
     }
-    cJSON* up = cJSON_GetObjectItem(root, "up");
-    cJSON* down = cJSON_GetObjectItem(root, "down");
-    uint32_t up_color = cJSON_IsNumber(up) && up->valuedouble >= 0 ? (uint32_t)up->valuedouble : kDefaultUpColor;
-    uint32_t down_color = cJSON_IsNumber(down) && down->valuedouble >= 0 ? (uint32_t)down->valuedouble : kDefaultDownColor;
+    cJSON* mode = cJSON_GetObjectItem(root, "mode");
+    uint32_t up_color = kDefaultUpColor;     // 0x7CFF8A 绿
+    uint32_t down_color = kDefaultDownColor; // 0xFF6F6A 红
+    if (cJSON_IsString(mode) && std::string(mode->valuestring) == "cn") {
+        up_color = 0xFF6F6A;    // 红涨绿跌：涨=红
+        down_color = 0x7CFF8A;  // 跌=绿
+    }
     cJSON_Delete(root);
     std::string error;
     return SendOk(req, web3::SetColors(up_color, down_color, error), error);
@@ -935,14 +950,12 @@ esp_err_t HandleNewsCfg(httpd_req_t* req) {
     cJSON* digest_min = cJSON_GetObjectItem(root, "digest_min");
     cJSON* voice = cJSON_GetObjectItem(root, "voice");
     cJSON* speed = cJSON_GetObjectItem(root, "speed");
-    cJSON* read_title_only = cJSON_GetObjectItem(root, "read_title_only");
     if (cJSON_IsBool(realtime)) cfg.realtime_enabled = cJSON_IsTrue(realtime);
     if (cJSON_IsNumber(poll)) cfg.poll_sec = poll->valueint;
     if (cJSON_IsBool(digest)) cfg.digest_enabled = cJSON_IsTrue(digest);
     if (cJSON_IsNumber(digest_min)) cfg.digest_min = digest_min->valueint;
     if (cJSON_IsString(voice) && voice->valuestring[0] != '\0') cfg.voice = voice->valuestring;
     if (cJSON_IsNumber(speed)) cfg.speed = speed->valueint;
-    if (cJSON_IsBool(read_title_only)) cfg.read_title_only = cJSON_IsTrue(read_title_only);
     cJSON_Delete(root);
     std::string error;
     return SendOk(req, web3::SetNewsBroadcastConfig(cfg, error), error);

@@ -26,7 +26,7 @@ void SpeakItems(const std::vector<web3::NewsItem>& items, bool digest) {
         return;
     }
     if (digest) {
-        // 摘要模式：读取多条，仅标题/来源（受 read_title_only 控制）
+        // 摘要模式：读取多条标题+内容
         std::string text = "新闻汇总。";
         text += web3::BuildNewsDigest(items, 6);
         if (!text.empty()) {

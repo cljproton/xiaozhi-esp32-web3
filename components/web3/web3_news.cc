@@ -326,19 +326,13 @@ std::vector<NewsItem> ConsumePendingNews() {
 }
 
 std::string BuildNewsDigest(const std::vector<NewsItem>& items, size_t max_items) {
-    bool read_title_only = true;
-    {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        LoadCfgLocked();
-        read_title_only = g_cfg.read_title_only;
-    }
     std::string out;
     size_t count = 0;
     for (const auto& item : items) {
         if (count >= max_items) {
             break;
         }
-        std::string line = read_title_only ? item.source : (item.source + "：" + item.text);
+        std::string line = item.source + "：" + item.text;
         if (!out.empty()) {
             out += "。";
         }
