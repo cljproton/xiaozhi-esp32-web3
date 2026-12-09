@@ -19,9 +19,10 @@ extern "C" void edge_token_v2(uint64_t unix_time, char* out, size_t out_len);
 namespace {
 
 constexpr const char* kTag = "web3_tts";
-constexpr size_t kMaxOggBytes = 96 * 1024;
+// 音频缓冲可到数 MB：大块 malloc 会落在 PSRAM（CONFIG_SPIRAM_USE_MALLOC）
+constexpr size_t kMaxOggBytes = 4 * 1024 * 1024;
 constexpr int kConnectTimeoutMs = 10000;
-constexpr int kReadTimeoutMs = 20000;
+constexpr int kReadTimeoutMs = 180000;
 
 std::string MakeUuid4Hex() {
     uint8_t b[16];
@@ -183,7 +184,7 @@ void EventHandler(void* arg, esp_event_base_t, int32_t event, void* data) {
         if (ev->op_code != WS_TRANSPORT_OPCODES_BINARY) {
             return;
         }
-        ESP_LOGI(kTag, "ws binary: offset=%d len=%d", ev->payload_offset, ev->data_len);
+        ESP_LOGD(kTag, "ws binary: offset=%d len=%d", ev->payload_offset, ev->data_len);
         if (ev->payload_offset > 0) {
             if (ctx->audio.size() + ev->data_len <= kMaxOggBytes) {
                 ctx->audio.append(ev->data_ptr, ev->data_len);
@@ -203,7 +204,7 @@ void EventHandler(void* arg, esp_event_base_t, int32_t event, void* data) {
             if (off + 1 < len && p[off] == '\r' && p[off + 1] == '\n') off += 2;
             if (off < len && ctx->audio.size() + (len - off) <= kMaxOggBytes) {
                 ctx->audio.append(p + off, len - off);
-                ESP_LOGI(kTag, "audio data appended: %d bytes", len - off);
+                ESP_LOGD(kTag, "audio data appended: %d bytes", len - off);
             }
             return;
         }
@@ -320,7 +321,7 @@ static bool SynthesizeOnce(const std::string& text, const std::string& voice, in
             quiet = 0;
         } else if (ctx.audio.size() > 0) {
             quiet += 100;
-            if (quiet >= 1500) {
+            if (quiet >= 5000) {
                 break;
             }
         }

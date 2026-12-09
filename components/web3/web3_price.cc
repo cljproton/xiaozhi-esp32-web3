@@ -12,6 +12,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 #include <time.h>
@@ -66,6 +67,15 @@ const char* const kEthRpcFallbacks[] = {
     "https://eth.llamarpc.com",
 };
 
+// Chainlink Feed Registry（Ethereum 主网）：getFeed(base, quote) -> feed 地址
+constexpr const char* kFeedRegistry = "0x47Fb2585D2C56Fe188D0E6ec628a38b74fCeeeDf";
+// USD quote 用 USDC
+constexpr const char* kQuoteUsdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+constexpr const char* kGetFeedSelector = "0x141c3596";    // getFeed(address,address)
+constexpr const char* kLatestRoundSelector = "0xfeaf968c";  // latestRoundData()
+constexpr const char* kGetRoundSelector = "0x9a6fc8f5";     // getRoundData(uint80)
+constexpr const char* kNvsFeedPrefix = "feed_";
+
 std::mutex g_mutex;
 std::map<std::string, Quote> g_quotes;
 std::map<std::string, std::vector<Sample>> g_history;
@@ -74,6 +84,8 @@ bool g_loaded = false;
 int64_t g_last_sample_us = 0;
 
 const char* const kFiats[] = {"usd", "cny", "eur"};
+
+void RecordSampleAt(const std::string& coin, uint32_t ts, double price_usd);
 
 bool IsFiat(const std::string& code) {
     for (const char* fiat : kFiats) {
@@ -150,38 +162,217 @@ bool EthCall(const std::string& rpc, const std::string& to, const std::string& d
     return ok;
 }
 
-bool ReadOraclePriceUsd(const std::string& coin, double& price_usd) {
-    const FeedPreset* feed = FindFeed(coin);
-    if (feed == nullptr) return false;
-
-    // latestRoundData() selector: 0xfeaf968c
-    const std::string data = "0xfeaf968c";
-    std::string hex;
-    bool ok = false;
+bool EthCallFirstRpc(const std::string& to, const std::string& data, std::string& result_hex) {
     for (const char* rpc : kEthRpcFallbacks) {
         web3::AllowHost(rpc);
-        if (EthCall(rpc, feed->feed, data, hex)) { ok = true; break; }
+        if (EthCall(rpc, to, data, result_hex)) return true;
     }
-    if (!ok) return false;
+    return false;
+}
 
-    // result: 0x + 5*32 bytes (roundId, answer, startedAt, updatedAt, answeredInRound)
+bool IsContractAddress(const std::string& s) {
+    return s.size() == 42 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X');
+}
+
+// 通过 Chainlink Feed Registry 按代币合约地址自动发现 feed（结果缓存到 NVS）
+bool QueryFeedRegistry(const std::string& token_addr, std::string& feed_addr) {
+    std::string key = std::string(kNvsFeedPrefix) + token_addr;
+    std::string cached = web3::NvsGet(key.c_str(), 128);
+    if (cached.size() == 42) {
+        feed_addr = cached;
+        return true;
+    }
+
+    std::string base = token_addr.substr(2);
+    std::string quote = std::string(kQuoteUsdc).substr(2);
+    while (base.size() < 64) base = "0" + base;
+    while (quote.size() < 64) quote = "0" + quote;
+    std::string hex;
+    if (!EthCallFirstRpc(kFeedRegistry, std::string(kGetFeedSelector) + base + quote, hex)) return false;
+    if (hex.size() < 2 + 64) return false;
+
     std::string h = hex.substr(2);
-    if (h.size() < 64 * 5) return false;
+    std::string feed = "0x" + h.substr(h.size() - 40);
+    if (feed == "0x0000000000000000000000000000000000000000") {
+        ESP_LOGW(kTag, "registry: no feed for %s", token_addr.c_str());
+        return false;
+    }
+    web3::NvsSet(key.c_str(), feed);
+    ESP_LOGI(kTag, "registry: %s -> %s", token_addr.c_str(), feed.c_str());
+    feed_addr = feed;
+    return true;
+}
+
+struct FeedInfo {
+    std::string feed_addr;
+    uint8_t decimals = 8;
+    bool valid = false;
+};
+
+FeedInfo GetFeedInfo(const std::string& coin) {
+    const FeedPreset* preset = FindFeed(coin);
+    if (preset != nullptr) return {preset->feed, preset->decimals, true};
+    // 自定义代币以合约地址作为价格 ID：自动去 Registry 查 feed，无需手工维护
+    if (IsContractAddress(coin)) {
+        std::string feed;
+        if (QueryFeedRegistry(coin, feed)) return {feed, 8, true};
+    }
+    return {"", 0, false};
+}
+
+struct RoundData {
+    std::string prefix;   // uint80 roundId 的高 48 个 hex 字符（phase 编码）
+    int64_t seq = 0;      // 低 64 位，同 phase 内单调递增
     int64_t answer = 0;
     int64_t updated_at = 0;
-    if (!ParseI64Hex("0x" + h.substr(64 * 1, 64), answer)) return false;
-    if (!ParseI64Hex("0x" + h.substr(64 * 3, 64), updated_at)) return false;
-    if (answer <= 0) return false;
-    // 新鲜度：超过 2 小时视为陈旧（稳定币/主流币心跳通常 1h/24h，但 updatedAt 应较新）
+};
+
+// roundId 是 uint80（phase<<64 | round），不能用 int64 截断
+bool ReadRound(const std::string& feed, const std::string& prefix, int64_t seq, int64_t& answer, int64_t& updated_at) {
+    if (seq <= 0) return false;
+    char rid[96];
+    snprintf(rid, sizeof(rid), "%s%016llx", prefix.c_str(), static_cast<unsigned long long>(seq));
+    std::string hex;
+    if (!EthCallFirstRpc(feed, std::string(kGetRoundSelector) + rid, hex)) return false;
+    if (hex.size() < 2 + 64 * 5) return false;
+    std::string h = hex.substr(2);
+    int64_t a = 0, ts = 0;
+    if (!ParseI64Hex("0x" + h.substr(64, 64), a)) return false;
+    if (!ParseI64Hex("0x" + h.substr(64 * 3, 64), ts)) return false;
+    if (a <= 0 || ts <= 0) return false;
+    answer = a;
+    updated_at = ts;
+    return true;
+}
+
+bool ReadLatestRound(const std::string& feed, RoundData& rd) {
+    std::string hex;
+    if (!EthCallFirstRpc(feed, kLatestRoundSelector, hex)) return false;
+    std::string h = hex.substr(2);
+    if (h.size() < 64 * 5) return false;
+    RoundData r;
+    std::string rid = h.substr(0, 64);
+    r.prefix = rid.substr(0, 48);
+    char* end = nullptr;
+    r.seq = static_cast<int64_t>(strtoull(rid.substr(48).c_str(), &end, 16));
+    if (end == rid.substr(48).c_str()) return false;
+    if (!ParseI64Hex("0x" + h.substr(64, 64), r.answer)) return false;
+    if (!ParseI64Hex("0x" + h.substr(64 * 3, 64), r.updated_at)) return false;
+    if (r.answer <= 0) return false;
+    rd = r;
+    return true;
+}
+
+// 在 round 序列上二分：找 updatedAt <= target 的最大 round（round 越旧 seq 越小）
+int64_t BinarySearchRound(const std::string& feed, const std::string& prefix, int64_t newer, int64_t older,
+                          int64_t target_ts, int& budget) {
+    while (newer + 1 < older && budget > 0) {
+        budget--;
+        int64_t mid = newer + (older - newer) / 2;
+        int64_t a = 0, ts = 0;
+        if (!ReadRound(feed, prefix, mid, a, ts)) return -1;
+        if (ts <= target_ts) {
+            older = mid;
+        } else {
+            newer = mid;
+        }
+    }
+    return older;
+}
+
+// 指数回退找 target 之前的最旧 round；找不到返回 -1
+int64_t FindRoundAtOrBefore(const std::string& feed, const std::string& prefix, int64_t newest, int64_t target_ts,
+                            int& budget) {
+    int64_t newer = newest;
+    int64_t older = -1;
+    uint32_t step = 1;
+    while (budget > 0) {
+        budget--;
+        int64_t r = newer - step;
+        if (r <= 0) break;
+        int64_t a = 0, ts = 0;
+        if (!ReadRound(feed, prefix, r, a, ts)) break;
+        if (ts <= target_ts) {
+            older = r;
+            break;
+        }
+        newer = r;
+        step *= 2;
+        if (step > (1u << 22)) break;
+    }
+    if (older < 0) return -1;
+    return BinarySearchRound(feed, prefix, newer, older, target_ts, budget);
+}
+
+// 用 Chainlink 历史 round 回填本地 7d 历史，避免首启后走势图/涨跌幅为空
+void BackfillHistory(const std::string& coin, const std::string& feed, const RoundData& latest) {
+    int budget = 32;
+    int64_t now = static_cast<int64_t>(time(nullptr));
+    int64_t r24 = FindRoundAtOrBefore(feed, latest.prefix, latest.seq, now - 24 * 3600, budget);
+    int64_t r7d = FindRoundAtOrBefore(feed, latest.prefix, latest.seq, now - 7 * 24 * 3600, budget);
+
+    int64_t start = r7d > 0 ? r7d : (r24 > 0 ? r24 : latest.seq);
+    int64_t span = latest.seq - start;
+    int64_t stride = span / 10;
+    if (stride < 1) stride = 1;
+
+    int64_t points[16];
+    int n = 0;
+    if (r24 > 0) points[n++] = r24;
+    for (int64_t r = start; r < latest.seq && n < 14; r += stride) {
+        points[n++] = r;
+    }
+    points[n++] = latest.seq;
+
+    int inserted = 0;
+    for (int i = 0; i < n; i++) {
+        int64_t a = 0, ts = 0;
+        if (!ReadRound(feed, latest.prefix, points[i], a, ts)) continue;
+        std::lock_guard<std::mutex> lock(g_mutex);
+        RecordSampleAt(coin, static_cast<uint32_t>(ts), static_cast<double>(a) / 1e8);
+        inserted++;
+    }
+    ESP_LOGI(kTag, "backfill %s: %d samples (24h round %s)", coin.c_str(), inserted, r24 > 0 ? "ok" : "missing");
+}
+
+// 每个币种每次启动最多回填一次；已有 24h 数据则跳过
+void MaybeBackfill(const std::string& coin) {
+    static std::set<std::string> done;
+    if (done.count(coin) != 0) return;
+    done.insert(coin);
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        uint32_t now_sec = static_cast<uint32_t>(time(nullptr));
+        if (now_sec < 1700000000U) return;
+        auto it = g_history.find(coin);
+        if (it != g_history.end()) {
+            for (const auto& s : it->second) {
+                if (s.ts <= now_sec - 24 * 3600 && s.cents > 0) return;
+            }
+        }
+    }
+    FeedInfo fi = GetFeedInfo(coin);
+    if (!fi.valid) return;
+    RoundData rd;
+    if (!ReadLatestRound(fi.feed_addr, rd)) return;
+    BackfillHistory(coin, fi.feed_addr, rd);
+}
+
+bool ReadOraclePriceUsd(const std::string& coin, double& price_usd) {
+    FeedInfo fi = GetFeedInfo(coin);
+    if (!fi.valid) return false;
+    RoundData rd;
+    if (!ReadLatestRound(fi.feed_addr, rd)) return false;
+
     uint32_t now_sec = static_cast<uint32_t>(time(nullptr));
-    if (updated_at > 0 && now_sec > static_cast<uint32_t>(updated_at) + 7200) {
-        ESP_LOGW(kTag, "oracle stale: %s updated_at=%lld", coin.c_str(), (long long)updated_at);
+    if (rd.updated_at > 0 && now_sec > static_cast<uint32_t>(rd.updated_at) + 7200) {
+        ESP_LOGW(kTag, "oracle stale: %s updated_at=%lld", coin.c_str(), (long long)rd.updated_at);
         // 不硬失败：有些 feed 心跳长，但仍可作为参考
     }
 
     double denom = 1.0;
-    for (int i = 0; i < feed->decimals; i++) denom *= 10.0;
-    price_usd = static_cast<double>(answer) / denom;
+    for (int i = 0; i < fi.decimals; i++) denom *= 10.0;
+    price_usd = static_cast<double>(rd.answer) / denom;
     return price_usd > 0;
 }
 
@@ -306,6 +497,24 @@ void RecordSample(const std::string& coin, double price_usd) {
     s.ts = now_sec;
     s.cents = static_cast<int32_t>(price_usd * 10000.0);
     v.push_back(s);
+    if (v.size() > kMaxHistPerCoin) {
+        v.erase(v.begin(), v.begin() + (v.size() - kMaxHistPerCoin));
+    }
+}
+
+// 按时间戳插入（用于历史回填），保持有序去重
+void RecordSampleAt(const std::string& coin, uint32_t ts, double price_usd) {
+    if (ts < 1700000000U) return;
+    auto& v = g_history[coin];
+    int32_t cents = static_cast<int32_t>(price_usd * 10000.0);
+    for (auto& s : v) {
+        if (s.ts == ts) { s.cents = cents; return; }
+    }
+    Sample s;
+    s.ts = ts;
+    s.cents = cents;
+    v.push_back(s);
+    std::sort(v.begin(), v.end(), [](const Sample& a, const Sample& b) { return a.ts < b.ts; });
     if (v.size() > kMaxHistPerCoin) {
         v.erase(v.begin(), v.begin() + (v.size() - kMaxHistPerCoin));
     }
@@ -464,8 +673,7 @@ bool RefreshPrices() {
     std::map<std::string, Quote> fresh;
     bool any = false;
     for (const auto& id : ids) {
-        const FeedPreset* feed = FindFeed(id);
-        if (feed == nullptr) continue; // 无预置预言机
+        MaybeBackfill(id); // 首启用链上历史 round 回填，避免涨跌幅/走势为空
         double usd = 0;
         if (!ReadOraclePriceUsd(id, usd)) continue;
         double p = (fiat == "usd") ? usd : UsdToFiat(usd, fiat);

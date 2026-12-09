@@ -848,6 +848,9 @@ std::vector<std::string> CollectCoinIds() {
         for (const auto& rpc : rpcs) {
             if (rpc.name == token.rpc && rpc.enabled) {
                 add(token.cg);
+                if (token.cg.empty() && !token.addr.empty()) {
+                    add(token.addr); // 自定义代币：按合约地址查价格
+                }
             }
         }
     }
@@ -962,12 +965,13 @@ std::vector<Holding> Holdings() {
                     h.address = w.addr;
                     h.chain = rpc.name;
                     h.symbol = token.symbol;
-                    h.coin_id = token.cg;
+                    // 没有 CoinGecko id 的自定义代币用合约地址做价格 ID，价格由 Chainlink Registry 按合约自动发现
+                    h.coin_id = token.cg.empty() ? token.addr : token.cg;
                     h.amount = BalanceOf(rpc.name, w.addr, token.addr.c_str());
                     if (h.amount.empty() || IsZeroAmount(h.amount)) {
                         continue;
                     }
-                    attach_price(h, token.cg, h.amount);
+                    attach_price(h, h.coin_id, h.amount);
                     rows.push_back(h);
                 }
             }

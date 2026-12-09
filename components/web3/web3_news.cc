@@ -20,7 +20,6 @@ constexpr const char* kNvsNamespace = "web3";
 constexpr const char* kCfgKey = "news_cfg";
 constexpr const char* kCacheKey = "news_cache";
 constexpr size_t kMaxItemsPerSource = 10;
-constexpr size_t kMaxTextBytes = 120;
 constexpr size_t kMaxSeen = 128;
 constexpr size_t kMaxPending = 20;
 
@@ -60,17 +59,6 @@ void MarkSeenLocked(const std::string& key) {
 }
 
 // 按 UTF-8 字符边界截断，避免半个汉字
-std::string TruncateUtf8(const std::string& text, size_t max_bytes) {
-    if (text.size() <= max_bytes) {
-        return text;
-    }
-    size_t n = max_bytes;
-    while (n > 0 && (static_cast<unsigned char>(text[n]) & 0xC0) == 0x80) {
-        n--;
-    }
-    return text.substr(0, n);
-}
-
 std::string NormalizeText(const std::string& text) {
     std::string out;
     out.reserve(text.size());
@@ -116,7 +104,7 @@ std::vector<Item> ParseJinse(const std::string& body) {
             Item item;
             item.source = "金色财经";
             item.id = JsonString(live, "id");
-            item.text = TruncateUtf8(NormalizeText(content->valuestring), kMaxTextBytes);
+            item.text = NormalizeText(content->valuestring);
             items.push_back(item);
         }
     }
@@ -142,7 +130,7 @@ std::vector<Item> ParseOdaily(const std::string& body) {
             Item item;
             item.source = "Odaily";
             item.id = JsonString(item_json, "id");
-            item.text = TruncateUtf8(NormalizeText(title->valuestring), kMaxTextBytes);
+            item.text = NormalizeText(title->valuestring);
             items.push_back(item);
         }
     }
@@ -343,9 +331,6 @@ std::string BuildNewsDigest(const std::vector<NewsItem>& items, size_t max_items
             break;
         }
         std::string line = item.source + "：" + item.text;
-        if (out.size() + line.size() + 4 > 320) {
-            break;
-        }
         if (!out.empty()) {
             out += "。";
         }
@@ -355,9 +340,7 @@ std::string BuildNewsDigest(const std::vector<NewsItem>& items, size_t max_items
     if (items.size() > count) {
         char more[32];
         snprintf(more, sizeof(more), "。还有%u条", (unsigned)(items.size() - count));
-        if (out.size() + strlen(more) < 360) {
-            out += more;
-        }
+        out += more;
     }
     return out;
 }
@@ -442,8 +425,7 @@ void SetNewsSpeaker(std::function<void(const std::string& text)> cb) {
 
 bool SynthesizeNewsSpeech(const std::string& text, std::string& ogg, std::string& err) {
     NewsBroadcastConfig cfg = GetNewsBroadcastConfig();
-    std::string clipped = TruncateUtf8(text, 280);
-    return TtsSynthesizeOgg(clipped, cfg.voice, cfg.speed, ogg, err);
+    return TtsSynthesizeOgg(text, cfg.voice, cfg.speed, ogg, err);
 }
 
 void NotifyNewsText(const std::string& text) {
