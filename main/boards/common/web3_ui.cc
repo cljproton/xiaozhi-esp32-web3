@@ -46,25 +46,22 @@ enum Mode {
     kModeAssets,
 };
 
-enum LineKind {
-    kLineChain,
-    kLineToken,
-    kLineDivider,
-};
-
-struct RenderLine {
-    LineKind kind = kLineToken;
-    std::string left;
-    std::string right;
+// One holding = one full screen page.
+struct CoinEntry {
     std::string coin_id;
     std::string symbol;
-    uint32_t right_color = 0x8D9893;
+    std::string chain;
+    std::string amount;      // "0.000002 ETH"
+    std::string price;       // "≈ $1426.10"
+    std::string change;      // "+2.35%" or "--%"
+    uint32_t change_color = 0x8D9893;
+    bool has_price = false;
 };
 
 struct WalletCard {
     std::string alias;
     std::string address;
-    std::vector<RenderLine> lines;
+    std::vector<CoinEntry> coins;
 };
 
 struct Ui {
@@ -79,6 +76,18 @@ struct Ui {
     lv_obj_t* head_left = nullptr;
     lv_obj_t* head_right = nullptr;
     lv_obj_t* body = nullptr;
+
+    // 单币种持仓页（大图标布局）
+    lv_obj_t* coin_icon = nullptr;
+    lv_obj_t* coin_icon_label = nullptr;
+    lv_obj_t* coin_icon_img = nullptr;
+    lv_obj_t* coin_symbol = nullptr;
+    lv_obj_t* coin_chain = nullptr;
+    lv_obj_t* coin_amount = nullptr;
+    lv_obj_t* coin_price = nullptr;
+    lv_obj_t* coin_change = nullptr;
+    lv_obj_t* coin_chart = nullptr;
+    lv_point_precise_t coin_chart_pts[32] = {};
 
     // 地址/信息页用的简单行
     lv_obj_t* info_card[2] = {};
@@ -257,7 +266,7 @@ void CreateUi() {
     // 持仓大卡
     g_ui.card = lv_obj_create(g_ui.root);
     lv_obj_remove_style_all(g_ui.card);
-    lv_obj_set_size(g_ui.card, LV_PCT(100), 198);
+    lv_obj_set_size(g_ui.card, LV_PCT(100), 238);
     lv_obj_set_pos(g_ui.card, 0, 34);
     StyleCard(g_ui.card);
     lv_obj_clear_flag(g_ui.card, LV_OBJ_FLAG_SCROLLABLE);
@@ -273,13 +282,64 @@ void CreateUi() {
 
     g_ui.body = lv_obj_create(g_ui.card);
     lv_obj_remove_style_all(g_ui.body);
-    lv_obj_set_size(g_ui.body, 208, 160);
+    lv_obj_set_size(g_ui.body, 208, 200);
     lv_obj_set_pos(g_ui.body, 8, 30);
     lv_obj_set_style_bg_opa(g_ui.body, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(g_ui.body, 0, 0);
     lv_obj_set_style_pad_all(g_ui.body, 0, 0);
     lv_obj_clear_flag(g_ui.body, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_clip_corner(g_ui.body, false, 0);
+
+    // 单币种大图：64px 圆形图标 + 大号余额 + 单价/涨跌 + 放大走势图
+    g_ui.coin_icon = lv_obj_create(g_ui.body);
+    lv_obj_remove_style_all(g_ui.coin_icon);
+    lv_obj_set_size(g_ui.coin_icon, 48, 48);
+    lv_obj_set_pos(g_ui.coin_icon, 0, 2);
+    lv_obj_set_style_radius(g_ui.coin_icon, 24, 0);
+    lv_obj_set_style_bg_color(g_ui.coin_icon, C(0x888888), 0);
+    lv_obj_set_style_bg_opa(g_ui.coin_icon, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_all(g_ui.coin_icon, 0, 0);
+    lv_obj_clear_flag(g_ui.coin_icon, LV_OBJ_FLAG_SCROLLABLE);
+
+    g_ui.coin_icon_label = MakeLabel(g_ui.coin_icon, &BUILTIN_TEXT_FONT, C(0x0A0F13));
+    lv_obj_center(g_ui.coin_icon_label);
+
+    g_ui.coin_icon_img = lv_image_create(g_ui.coin_icon);
+    lv_obj_set_size(g_ui.coin_icon_img, 48, 48);
+    lv_obj_center(g_ui.coin_icon_img);
+    lv_obj_add_flag(g_ui.coin_icon_img, LV_OBJ_FLAG_HIDDEN);
+
+    g_ui.coin_symbol = MakeLabel(g_ui.body, &BUILTIN_TEXT_FONT, C(0xF3F7F4));
+    lv_obj_set_pos(g_ui.coin_symbol, 56, 8);
+    lv_obj_set_width(g_ui.coin_symbol, 152);
+
+    g_ui.coin_chain = MakeLabel(g_ui.body, &font_noto_sans_basic_14_1, C(0x49DCB1));
+    lv_obj_set_pos(g_ui.coin_chain, 72, 40);
+    lv_obj_set_width(g_ui.coin_chain, 136);
+
+    g_ui.coin_amount = MakeLabel(g_ui.body, &BUILTIN_TEXT_FONT, C(0xF3F7F4));
+    lv_obj_set_pos(g_ui.coin_amount, 0, 72);
+    lv_obj_set_width(g_ui.coin_amount, 140);
+    lv_label_set_long_mode(g_ui.coin_amount, LV_LABEL_LONG_SCROLL_CIRCULAR);
+
+    g_ui.coin_price = MakeLabel(g_ui.body, &font_noto_sans_basic_14_1, C(0x8D9893));
+    lv_obj_set_pos(g_ui.coin_price, 0, 106);
+    lv_obj_set_width(g_ui.coin_price, 160);
+    lv_obj_set_style_text_align(g_ui.coin_price, LV_TEXT_ALIGN_RIGHT, 0);
+
+    g_ui.coin_change = MakeLabel(g_ui.body, &font_noto_sans_basic_14_1, C(0x7CFF8A));
+    lv_obj_set_pos(g_ui.coin_change, 160, 106);
+    lv_obj_set_width(g_ui.coin_change, 48);
+    lv_obj_set_style_text_align(g_ui.coin_change, LV_TEXT_ALIGN_RIGHT, 0);
+
+    g_ui.coin_chart = lv_line_create(g_ui.body);
+    lv_obj_set_pos(g_ui.coin_chart, 0, 170);
+    lv_obj_set_size(g_ui.coin_chart, 208, 28);
+    lv_obj_set_style_line_width(g_ui.coin_chart, 3, 0);
+    lv_obj_set_style_line_rounded(g_ui.coin_chart, true, 0);
+    lv_obj_set_style_line_color(g_ui.coin_chart, C(0x7CFF8A), 0);
+    lv_obj_clear_flag(g_ui.coin_chart, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(g_ui.coin_chart, LV_OBJ_FLAG_HIDDEN);
 
     for (int i = 0; i < Ui::kMaxLines; i++) {
         g_ui.row[i] = lv_obj_create(g_ui.body);
@@ -357,87 +417,6 @@ void ShowInfoMode(bool on) {
     if (on) { HideObj(g_ui.card); } else { ShowObj(g_ui.card); }
 }
 
-std::string Sparkline(const std::string& coin_id) {
-    auto hist = web3::PriceHistory7d(coin_id);
-    if (hist.size() < 2) return "";
-    // 取最近 12 个点
-    size_t n = hist.size();
-    size_t start = n > 12 ? n - 12 : 0;
-    double lo = hist[start], hi = hist[start];
-    for (size_t i = start; i < n; i++) { if (hist[i] < lo) lo = hist[i]; if (hist[i] > hi) hi = hist[i]; }
-    double range = hi - lo;
-    static const char* bars[] = {"_", ".", "-", "=", "~", "^"};
-    std::string out;
-    for (size_t i = start; i < n; i++) {
-        int level = 0;
-        if (range > 0) level = static_cast<int>((hist[i] - lo) / range * 5.0 + 0.5);
-        if (level < 0) level = 0;
-        if (level > 5) level = 5;
-        out += bars[level];
-    }
-    return out;
-}
-
-std::vector<WalletCard> BuildWalletCards() {
-    auto holdings = web3::Holdings();
-    std::vector<WalletCard> cards;
-    for (const auto& h : holdings) {
-        WalletCard* card = nullptr;
-        for (auto& c : cards) {
-            if (c.address == h.address) { card = &c; break; }
-        }
-        if (card == nullptr) {
-            cards.push_back({});
-            card = &cards.back();
-            card->alias = h.alias;
-            card->address = h.address;
-        }
-        if (card->lines.empty() || card->lines.back().left != h.chain) {
-            // 避免同链重复标题（理论上不会，但防御）
-            bool has_chain = false;
-            for (const auto& l : card->lines) {
-                if (l.kind == kLineChain && l.left == h.chain) { has_chain = true; break; }
-            }
-            if (!has_chain) {
-                if (!card->lines.empty()) {
-                    RenderLine div; div.kind = kLineDivider; div.right_color = 0x2B3640; card->lines.push_back(div);
-                }
-                RenderLine ch; ch.kind = kLineChain; ch.left = h.chain; ch.right_color = 0x49DCB1; card->lines.push_back(ch);
-            }
-        }
-        RenderLine token;
-        token.kind = kLineToken;
-        token.coin_id = h.coin_id;
-        token.symbol = h.symbol;
-        token.left = h.amount + " " + h.symbol;
-        if (h.has_price) {
-            token.right = "";
-            token.right_color = 0x8D9893;
-        } else {
-            token.right = "暂无价格";
-            token.right_color = 0x8D9893;
-        }
-        card->lines.push_back(token);
-
-        if (h.has_price) {
-            double unit_price = 0, unit_change = 0;
-            web3::PriceOf(h.coin_id, unit_price, unit_change);
-            RenderLine fiat;
-            fiat.kind = kLineToken;
-            fiat.coin_id = h.coin_id;
-            fiat.symbol = h.symbol;
-            fiat.left = "≈ " + FormatFiat(unit_price);  // 当前单价，不是持仓估值
-            if (web3::Has24hHistory(h.coin_id)) {
-                fiat.right = FormatPct(h.change);
-                fiat.right_color = h.change < 0 ? web3::DownColor() : web3::UpColor();
-            } else {
-                fiat.right = "--%";
-                fiat.right_color = 0x8D9893;
-            }
-            card->lines.push_back(fiat);
-        }
-    }
-    return cards;
 }
 
 void RenderInfo(const char* ip) {
@@ -510,16 +489,14 @@ void RenderAddressPage(int page) {
     }
 }
 
-void SetCoinIcon(int idx, const std::string& symbol, bool visible) {
-    if (idx < 0 || idx >= Ui::kMaxLines) return;
+void SetBigCoinIcon(const std::string& symbol, bool visible) {
     if (!visible || symbol.empty()) {
-        lv_obj_add_flag(g_ui.row_icon[idx], LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_pos(g_ui.row_left[idx], 2, 2);
+        HideObj(g_ui.coin_icon);
         return;
     }
     std::string sym = symbol;
     for (auto& c : sym) c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
-    uint32_t bg = 0x888888;
+    uint32_t bg = 0x8A9690;
     const char* letter = sym.c_str();
     if (sym == "BTC") { bg = 0xF7931A; letter = "B"; }
     else if (sym == "ETH") { bg = 0x627EEA; letter = "E"; }
@@ -528,59 +505,55 @@ void SetCoinIcon(int idx, const std::string& symbol, bool visible) {
     else if (sym == "USDT") { bg = 0x26A17B; letter = "T"; }
     else if (sym == "USDC") { bg = 0x2775CA; letter = "U"; }
     static std::string s_letter;
-    if (!(sym=="BTC"||sym=="ETH"||sym=="BNB"||sym=="SOL"||sym=="USDT"||sym=="USDC")) { bg = 0x8A9690; s_letter = sym.empty() ? "?" : sym.substr(0,1); letter = s_letter.c_str(); }
-    lv_obj_set_style_bg_color(g_ui.row_icon[idx], lv_color_hex(bg), 0);
-    lv_label_set_text(g_ui.row_icon_label[idx], letter);
+    if (!(sym=="BTC"||sym=="ETH"||sym=="BNB"||sym=="SOL"||sym=="USDT"||sym=="USDC")) {
+        s_letter = sym.empty() ? "?" : sym.substr(0,1);
+        letter = s_letter.c_str();
+    }
+    lv_obj_set_style_bg_color(g_ui.coin_icon, lv_color_hex(bg), 0);
+    lv_label_set_text(g_ui.coin_icon_label, letter);
     const lv_img_dsc_t* img = web3_logo::GetIcon(sym.c_str());
     if (img != nullptr) {
-        lv_image_set_src(g_ui.row_icon_img[idx], img);
-        lv_obj_clear_flag(g_ui.row_icon_img[idx], LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(g_ui.row_icon_label[idx], LV_OBJ_FLAG_HIDDEN);
+        lv_image_set_src(g_ui.coin_icon_img, img);
+        ShowObj(g_ui.coin_icon_img);
+        HideObj(g_ui.coin_icon_label);
     } else {
-        lv_obj_add_flag(g_ui.row_icon_img[idx], LV_OBJ_FLAG_HIDDEN);
-        lv_obj_clear_flag(g_ui.row_icon_label[idx], LV_OBJ_FLAG_HIDDEN);
+        HideObj(g_ui.coin_icon_img);
+        ShowObj(g_ui.coin_icon_label);
     }
-    lv_obj_clear_flag(g_ui.row_icon[idx], LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_pos(g_ui.row_left[idx], 26, 2);
+    ShowObj(g_ui.coin_icon);
 }
 
-void SetSparkline(int idx, const std::string& coin_id, bool visible) {
-    if (idx < 0 || idx >= Ui::kMaxLines) return;
-    if (!visible || coin_id.empty()) {
-        lv_obj_add_flag(g_ui.row_chart[idx], LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
+void SetBigSparkline(const std::string& coin_id, bool visible) {
+    if (!visible || coin_id.empty()) { HideObj(g_ui.coin_chart); return; }
     auto hist = web3::PriceHistory7d(coin_id);
-    if (hist.size() < 3) {
-        lv_obj_add_flag(g_ui.row_chart[idx], LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
+    if (hist.size() < 3) { HideObj(g_ui.coin_chart); return; }
     size_t n = hist.size();
-    size_t start = n > 16 ? n - 16 : 0;
+    size_t start = n > 32 ? n - 32 : 0;
     size_t count = n - start;
     double lo = hist[start], hi = hist[start];
     for (size_t i = start; i < n; i++) { if (hist[i] < lo) lo = hist[i]; if (hist[i] > hi) hi = hist[i]; }
     double range = hi - lo;
     if (range <= 0) range = 1.0;
 
-    const int w = 48;
-    const int h = 14;
+    const int w = 200;
+    const int h = 28;
     for (size_t i = 0; i < count; i++) {
         double v = hist[start + i];
         int x = (count == 1) ? 0 : static_cast<int>(i * (w - 1) / (count - 1));
         int y = h - 1 - static_cast<int>((v - lo) / range * (h - 1) + 0.5);
         if (y < 0) y = 0;
         if (y > h - 1) y = h - 1;
-        g_ui.chart_pts[idx][i].x = x;
-        g_ui.chart_pts[idx][i].y = y;
+        g_ui.coin_chart_pts[i].x = x;
+        g_ui.coin_chart_pts[i].y = y;
     }
-    lv_line_set_points(g_ui.row_chart[idx], g_ui.chart_pts[idx], static_cast<uint32_t>(count));
+    lv_line_set_points(g_ui.coin_chart, g_ui.coin_chart_pts, static_cast<uint32_t>(count));
     bool up = hist[n - 1] >= hist[start];
-    lv_obj_set_style_line_color(g_ui.row_chart[idx], C(up ? web3::UpColor() : web3::DownColor()), 0);
-    lv_obj_clear_flag(g_ui.row_chart[idx], LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_line_color(g_ui.coin_chart, C(up ? web3::UpColor() : web3::DownColor()), 0);
+    ShowObj(g_ui.coin_chart);
 }
 
 void RenderAssetsCard(const WalletCard& card, int wallet_index, int wallet_count, int page, int page_count) {
+    (void)wallet_index; (void)wallet_count;
     ShowInfoMode(false);
     lv_label_set_text(g_ui.badge_label, "HOLD");
     lv_obj_set_style_text_color(g_ui.badge_label, C(0x8CFF6B), 0);
@@ -588,73 +561,37 @@ void RenderAssetsCard(const WalletCard& card, int wallet_index, int wallet_count
     char pbuf[48];
     std::string fiat = web3::FiatCode();
     for (auto& c : fiat) c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
-    snprintf(pbuf, sizeof(pbuf), "%s %d/%d", fiat.c_str(), wallet_index + 1, wallet_count);
+    snprintf(pbuf, sizeof(pbuf), "%s %d/%d", fiat.c_str(), page + 1, page_count);
     SetText(g_ui.page, pbuf);
 
     SetText(g_ui.head_left, card.alias.empty() ? "钱包" : card.alias);
     SetText(g_ui.head_right, ShortAddr(card.address));
 
-    int total = static_cast<int>(card.lines.size());
-    int start = page * Ui::kMaxLines;
-    if (start < 0) start = 0;
-    if (start > total) start = 0;
+    // Old row list is only used by the empty-state page.
+    for (int i = 0; i < Ui::kMaxLines; i++) HideObj(g_ui.row[i]);
 
-    for (int i = 0; i < Ui::kMaxLines; i++) {
-        int idx = start + i;
-        if (idx >= total) {
-            HideObj(g_ui.row[i]);
-            continue;
-        }
-        const auto& line = card.lines[idx];
-        ShowObj(g_ui.row[i]);
-        if (line.kind == kLineDivider) {
-            ShowObj(g_ui.row_div[i]);
-            HideObj(g_ui.row_left[i]);
-            HideObj(g_ui.row_right[i]);
-            SetCoinIcon(i, "", false);
-            lv_obj_add_flag(g_ui.row_chart[i], LV_OBJ_FLAG_HIDDEN);
-            continue;
-        }
-        HideObj(g_ui.row_div[i]);
-        ShowObj(g_ui.row_left[i]);
-
-        if (line.kind == kLineChain) {
-            SetCoinIcon(i, "", false);
-            lv_obj_add_flag(g_ui.row_chart[i], LV_OBJ_FLAG_HIDDEN);
-            lv_obj_set_style_text_color(g_ui.row_left[i], C(0x49DCB1), 0);
-            lv_obj_set_style_text_font(g_ui.row_left[i], &font_noto_sans_basic_14_1, 0);
-            lv_obj_set_width(g_ui.row_left[i], 200);
-            SetText(g_ui.row_left[i], line.left);
-            HideObj(g_ui.row_right[i]);
-            continue;
-        }
-
-        // token / fiat line
-        bool fiat_line = (line.left.rfind("≈ ", 0) == 0);
-        bool show_icon = (!fiat_line && !line.coin_id.empty());
-        SetCoinIcon(i, line.symbol, show_icon);
-        if (!fiat_line && !line.coin_id.empty()) {
-            SetSparkline(i, line.coin_id, true);  // 走势图放代币行，与涨跌%分行
-        } else {
-            lv_obj_add_flag(g_ui.row_chart[i], LV_OBJ_FLAG_HIDDEN);
-        }
-        lv_obj_set_style_text_font(g_ui.row_left[i], &font_noto_sans_basic_14_1, 0);
-        lv_obj_set_style_text_color(g_ui.row_left[i], fiat_line ? C(0x8D9893) : C(0xF3F7F4), 0);
-        int left_w = line.right.empty() ? 200 : 126;
-        if (show_icon) left_w -= 24;
-        if (!fiat_line && !line.coin_id.empty()) left_w -= 56; // 代币行给走势图留空间
-        if (left_w < 60) left_w = 60;
-        lv_obj_set_width(g_ui.row_left[i], left_w);
-        SetText(g_ui.row_left[i], line.left);
-
-        if (!line.right.empty()) {
-            ShowObj(g_ui.row_right[i]);
-            lv_obj_set_style_text_color(g_ui.row_right[i], lv_color_hex(line.right_color), 0);
-            SetText(g_ui.row_right[i], line.right);
-        } else {
-            HideObj(g_ui.row_right[i]);
-        }
+    int idx = page;
+    if (idx < 0 || idx >= static_cast<int>(card.coins.size())) idx = 0;
+    if (card.coins.empty()) {
+        HideObj(g_ui.coin_icon);
+        SetText(g_ui.coin_symbol, "");
+        SetText(g_ui.coin_chain, "");
+        SetText(g_ui.coin_amount, "暂无持仓");
+        SetText(g_ui.coin_price, "");
+        SetText(g_ui.coin_change, "");
+        HideObj(g_ui.coin_chart);
+        return;
     }
+    const auto& coin = card.coins[idx];
+
+    SetBigCoinIcon(coin.symbol, true);
+    SetText(g_ui.coin_symbol, coin.symbol.empty() ? "未知币种" : coin.symbol);
+    SetText(g_ui.coin_chain, coin.chain);
+    SetText(g_ui.coin_amount, coin.amount);
+    SetText(g_ui.coin_price, coin.price.empty() ? "暂无价格" : coin.price);
+    SetText(g_ui.coin_change, coin.change);
+    lv_obj_set_style_text_color(g_ui.coin_change, lv_color_hex(coin.change_color), 0);
+    SetBigSparkline(coin.coin_id, coin.has_price);
 }
 
 void RenderEmptyAssets() {
@@ -685,6 +622,42 @@ void RenderEmptyAssets() {
             HideObj(g_ui.row[i]);
         }
     }
+}
+
+std::vector<WalletCard> BuildWalletCards() {
+    auto holdings = web3::Holdings();
+    std::vector<WalletCard> cards;
+    for (const auto& h : holdings) {
+        WalletCard* card = nullptr;
+        for (auto& c : cards) {
+            if (c.address == h.address) { card = &c; break; }
+        }
+        if (card == nullptr) {
+            cards.push_back({});
+            card = &cards.back();
+            card->alias = h.alias;
+            card->address = h.address;
+        }
+        CoinEntry entry;
+        entry.coin_id = h.coin_id;
+        entry.symbol = h.symbol;
+        entry.chain = h.chain;
+        entry.amount = h.amount + " " + h.symbol;
+        if (h.has_price) {
+            double unit_price = 0, unit_change = 0;
+            web3::PriceOf(h.coin_id, unit_price, unit_change);
+            entry.price = "≈ " + FormatFiat(unit_price);
+            if (web3::Has24hHistory(h.coin_id)) {
+                entry.change = FormatPct(h.change);
+                entry.change_color = h.change < 0 ? web3::DownColor() : web3::UpColor();
+            } else {
+                entry.change = "--%";
+            }
+            entry.has_price = true;
+        }
+        card->coins.push_back(std::move(entry));
+    }
+    return cards;
 }
 
 void ScreenTask(void*) {
@@ -775,15 +748,17 @@ void ScreenTask(void*) {
 
         std::vector<WalletCard> cards;
         int page_count = 1;
+        bool no_coins = true;
         bool need_render = (mode != rendered);
         if (mode == kModeAssets) {
             cards = BuildWalletCards();
-            if (cards.empty()) {
+            if (wallet_index >= static_cast<int>(cards.size()) && !cards.empty()) wallet_index = 0;
+            no_coins = cards.empty() ||
+                       (wallet_index < static_cast<int>(cards.size()) && cards[wallet_index].coins.empty());
+            if (no_coins) {
                 if (rendered != kModeAssets || rendered_wallet != -999) need_render = true;
             } else {
-                if (wallet_index >= static_cast<int>(cards.size())) wallet_index = 0;
-                int total = static_cast<int>(cards[wallet_index].lines.size());
-                page_count = (total + Ui::kMaxLines - 1) / Ui::kMaxLines;
+                page_count = static_cast<int>(cards[wallet_index].coins.size());
                 if (page_count < 1) page_count = 1;
                 if (content_page >= page_count) content_page = 0;
 
@@ -825,7 +800,7 @@ void ScreenTask(void*) {
             } else if (mode == kModeAddress) {
                 RenderAddressPage(addr_page);
             } else {
-                if (cards.empty()) {
+                if (no_coins) {
                     RenderEmptyAssets();
                     rendered_wallet = -999;
                     rendered_content_page = 0;
@@ -842,8 +817,6 @@ void ScreenTask(void*) {
         rendered_addr_page = addr_page;
         ESP_LOGD(kTag, "screen mode=%d wallet=%d page=%d/%d", (int)mode, wallet_index, content_page, page_count);
     }
-}
-
 }  // namespace
 
 namespace web3_ui {

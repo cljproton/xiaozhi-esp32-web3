@@ -2,6 +2,7 @@
 
 #include "web3_internal.h"
 
+#include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -24,14 +25,12 @@ namespace {
 constexpr const char* kTag = "web3_logo";
 constexpr const char* kNvsNs = "web3";
 constexpr const char* kNvsPrefix = "logo_";
-constexpr int kSize = 20;
+constexpr int kSize = 32;
 
 const char* const kSymbols[] = {"BTC", "ETH", "BNB", "SOL", "USDT", "USDC"};
 constexpr int kNumSymbols = 6;
 const char* const kIconBase = "https://cdn.jsdelivr.net/npm/cryptocurrency-icons@0.18.1/32/color/";
 
-// 固定静态存储：指针永久稳定，避免 LVGL 持有失效指针导致花屏
-// RGB565A8: color plane (w*h*2) followed by alpha plane (w*h)
 static uint8_t g_pixels[kNumSymbols][kSize * kSize * 3];
 static lv_img_dsc_t g_icons[kNumSymbols];
 static bool g_ready[kNumSymbols] = {};
@@ -90,45 +89,43 @@ bool DownloadIcon(int idx, std::vector<uint8_t>& px, lv_img_dsc_t& dsc) {
     std::string png;
     if (!web3::HttpGet(url, png) || png.empty()) return false;
 
-    unsigned char* decoded = nullptr;
+    // Decode PNG to PSRAM (max 64x64 RGBA = 16KB)
+    unsigned char* decoded = (unsigned char*)heap_caps_malloc(64 * 64 * 4, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!decoded) return false;
     unsigned w = 0, h = 0;
     unsigned err = lodepng_decode32(&decoded, &w, &h,
                                     reinterpret_cast<const unsigned char*>(png.data()), png.size());
     if (err != 0 || decoded == nullptr || w == 0 || h == 0 || w > 64 || h > 64) {
-        if (decoded) free(decoded);
+        heap_caps_free(decoded);
         return false;
     }
     px.resize(kSize * kSize * 3);
     const size_t alpha_off = kSize * kSize * 2;  // RGB565 plane then A8 plane
-    // Box-filter downscale: average every source pixel mapped to this destination
-    // pixel (alpha-weighted) so thin logo strokes survive the 32->20 reduction.
-    for (int y = 0; y < kSize; y++) {
-        int y0 = y * h / kSize;
-        int y1 = (y + 1) * h / kSize;
-        if (y1 <= y0) y1 = y0 + 1;
-        for (int x = 0; x < kSize; x++) {
-            int x0 = x * w / kSize;
-            int x1 = (x + 1) * w / kSize;
-            if (x1 <= x0) x1 = x0 + 1;
-            uint32_t sr = 0, sg = 0, sb = 0, sa = 0;
-            for (int sy = y0; sy < y1; sy++) {
-                for (int sx = x0; sx < x1; sx++) {
-                    const unsigned char* p = decoded + (sy * w + sx) * 4;
-                    sr += p[0]; sg += p[1]; sb += p[2]; sa += p[3];
-                }
+    if (w == kSize && h == kSize) {
+        for (int y = 0; y < kSize; y++) {
+            for (int x = 0; x < kSize; x++) {
+                const unsigned char* p = decoded + (y * w + x) * 4;
+                uint16_t v = static_cast<uint16_t>(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3));
+                size_t color = (static_cast<size_t>(y) * kSize + x) * 2;
+                px[color] = v & 0xff; px[color + 1] = v >> 8;
+                px[alpha_off + y * kSize + x] = p[3];
             }
-            uint32_t n = (uint32_t)((x1 - x0) * (y1 - y0));
-            uint8_t r = static_cast<uint8_t>(sr / n);
-            uint8_t g = static_cast<uint8_t>(sg / n);
-            uint8_t b = static_cast<uint8_t>(sb / n);
-            uint8_t a = static_cast<uint8_t>(sa / n);
-            uint16_t v = static_cast<uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
-            size_t color = (static_cast<size_t>(y) * kSize + x) * 2;
-            px[color] = v & 0xff; px[color + 1] = v >> 8;
-            px[alpha_off + y * kSize + x] = a;
+        }
+    } else {
+        // Fallback: nearest-neighbor
+        for (int y = 0; y < kSize; y++) {
+            for (int x = 0; x < kSize; x++) {
+                int sx = x * w / kSize;
+                int sy = y * h / kSize;
+                const unsigned char* p = decoded + (sy * w + sx) * 4;
+                uint16_t v = static_cast<uint16_t>(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3));
+                size_t color = (static_cast<size_t>(y) * kSize + x) * 2;
+                px[color] = v & 0xff; px[color + 1] = v >> 8;
+                px[alpha_off + y * kSize + x] = p[3];
+            }
         }
     }
-    free(decoded);
+    heap_caps_free(decoded);
     dsc = {};
     dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
     dsc.header.cf = LV_COLOR_FORMAT_RGB565A8;
@@ -142,12 +139,12 @@ void PutIcon(int idx, const std::vector<uint8_t>& px, lv_img_dsc_t& dsc) {
     std::lock_guard<std::mutex> lock(g_mutex);
     memcpy(g_pixels[idx], px.data(), px.size());
     g_icons[idx] = dsc;
-    g_icons[idx].data = g_pixels[idx];   // 永久稳定的指针
+    g_icons[idx].data = g_pixels[idx];
     g_ready[idx] = true;
 }
 
 void FetchTask(void*) {
-    vTaskDelay(pdMS_TO_TICKS(12000));  // 等 tcpip
+    vTaskDelay(pdMS_TO_TICKS(30000));
     for (int i = 0; i < kNumSymbols; i++) {
         {
             std::lock_guard<std::mutex> lock(g_mutex);
@@ -165,7 +162,7 @@ void FetchTask(void*) {
         } else {
             ESP_LOGW(kTag, "%s failed (use letter badge)", kSymbols[i]);
         }
-        vTaskDelay(pdMS_TO_TICKS(300));
+        vTaskDelay(pdMS_TO_TICKS(5000));
     }
     vTaskDelete(nullptr);
 }
