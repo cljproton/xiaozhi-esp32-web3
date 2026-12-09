@@ -84,6 +84,7 @@ dependencies:
     # Nest OR expressions so Component Manager also evaluates the C6 branch.
     - if: target in [esp32p4] || ((target == esp32c5 && $CONFIG{BOARD_TYPE_WAVESHARE_ESP32_C5_TOUCH_LCD_2_8} == True) || (target == esp32c6 && $CONFIG{BOARD_TYPE_WAVESHARE_ESP32_C6_TOUCH_LCD_2_8} == True))
   lvgl/lvgl: ~9.5.0
+  joltwallet/littlefs: ^1.23.1
   esp_lvgl_port: ~2.9.0
   espressif/esp_io_expander_tca95xx_16bit: ^2.0.2
   espressif2022/image_player: ^1.1.1

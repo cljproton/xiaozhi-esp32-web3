@@ -511,9 +511,10 @@ void SetBigCoinIcon(const std::string& symbol, bool visible) {
     }
     lv_obj_set_style_bg_color(g_ui.coin_icon, lv_color_hex(bg), 0);
     lv_label_set_text(g_ui.coin_icon_label, letter);
-    const lv_img_dsc_t* img = web3_logo::GetIcon(sym.c_str(), bg);
-    if (img != nullptr) {
-        lv_image_set_src(g_ui.coin_icon_img, img);
+
+    const char* icon_path = web3_logo::GetIconPath(sym.c_str());
+    if (icon_path != nullptr) {
+        lv_image_set_src(g_ui.coin_icon_img, icon_path);
         ShowObj(g_ui.coin_icon_img);
         HideObj(g_ui.coin_icon_label);
     } else {
