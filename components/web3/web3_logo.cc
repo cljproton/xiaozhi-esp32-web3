@@ -67,9 +67,10 @@ bool LoadFromNvs(int idx, std::vector<uint8_t>& px, lv_img_dsc_t& dsc) {
     if (err != ESP_OK) return false;
     dsc = {};
     dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-    dsc.header.cf = LV_COLOR_FORMAT_ARGB8888;
+    dsc.header.cf = LV_COLOR_FORMAT_ARGB8888_PREMULTIPLIED;
     dsc.header.w = kSize; dsc.header.h = kSize; dsc.header.stride = kSize * 4;
     dsc.data = px.data(); dsc.data_size = px.size();
+    dsc.header.flags = LV_IMAGE_FLAGS_PREMULTIPLIED;
     return true;
 }
 
@@ -136,9 +137,10 @@ bool DownloadIcon(int idx, std::vector<uint8_t>& px, lv_img_dsc_t& dsc) {
     free(decoded);
     dsc = {};
     dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-    dsc.header.cf = LV_COLOR_FORMAT_ARGB8888;
+    dsc.header.cf = LV_COLOR_FORMAT_ARGB8888_PREMULTIPLIED;
     dsc.header.w = kSize; dsc.header.h = kSize; dsc.header.stride = kSize * 4;
     dsc.data = px.data(); dsc.data_size = px.size();
+    dsc.header.flags = LV_IMAGE_FLAGS_PREMULTIPLIED;
     return true;
 }
 
@@ -148,6 +150,7 @@ void PutIcon(int idx, const std::vector<uint8_t>& px, lv_img_dsc_t& dsc) {
     memcpy(g_pixels[idx], px.data(), px.size());
     g_icons[idx] = dsc;
     g_icons[idx].data = g_pixels[idx];
+    g_icons[idx].header.flags = LV_IMAGE_FLAGS_PREMULTIPLIED;
     g_ready[idx] = true;
 }
 
