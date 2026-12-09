@@ -25,17 +25,23 @@ void SpeakItems(const std::vector<web3::NewsItem>& items, bool digest) {
     if (items.empty()) {
         return;
     }
-    std::string text;
     if (digest) {
-        text = "新闻汇总。";
+        // 摘要模式：读取多条，仅标题/来源（受 read_title_only 控制）
+        std::string text = "新闻汇总。";
         text += web3::BuildNewsDigest(items, 6);
+        if (!text.empty()) {
+            ESP_LOGI(kTag, "news speak digest (%u items)", (unsigned)items.size());
+            web3::NotifyNewsText(text);
+        }
     } else {
-        text = "快讯。";
-        text += web3::BuildNewsDigest(items, 3);
-    }
-    if (!text.empty()) {
-        ESP_LOGI(kTag, "news speak (%u items, digest=%d)", (unsigned)items.size(), (int)digest);
-        web3::NotifyNewsText(text);
+        // 实时模式：逐条播报，每条包含标题+完整内容
+        for (const auto& item : items) {
+            std::string text = "快讯：" + item.source + "。" + item.text;
+            ESP_LOGI(kTag, "news speak realtime: %s", item.source.c_str());
+            web3::NotifyNewsText(text);
+            // 逐条播报间隔，避免 TTS 重叠
+            vTaskDelay(pdMS_TO_TICKS(500));
+        }
     }
 }
 
