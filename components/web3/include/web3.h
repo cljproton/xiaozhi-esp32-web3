@@ -69,6 +69,7 @@ struct NewsBroadcastConfig {
     int digest_min = 60;
     std::string voice = "zh-CN-XiaoxiaoNeural";
     int speed = 0;  // -50..+50
+    bool read_title_only = true;  // true=仅读标题/来源, false=读全文
 };
 NewsBroadcastConfig GetNewsBroadcastConfig();
 bool SetNewsBroadcastConfig(const NewsBroadcastConfig& cfg, std::string& err);

@@ -628,10 +628,10 @@ esp_err_t HandleState(httpd_req_t* req) {
     auto nc = web3::GetNewsBroadcastConfig();
     char news_cfg[320];
     snprintf(news_cfg, sizeof(news_cfg),
-             "{\"realtime_enabled\":%s,\"poll_sec\":%d,\"digest_enabled\":%s,\"digest_min\":%d,\"voice\":\"%s\",\"speed\":%d}",
+             "{\"realtime_enabled\":%s,\"poll_sec\":%d,\"digest_enabled\":%s,\"digest_min\":%d,\"voice\":\"%s\",\"speed\":%d,\"read_title_only\":%s}",
              nc.realtime_enabled ? "true" : "false", nc.poll_sec,
              nc.digest_enabled ? "true" : "false", nc.digest_min,
-             nc.voice.c_str(), nc.speed);
+             nc.voice.c_str(), nc.speed, nc.read_title_only ? "true" : "false");
     std::string cg = web3::CoinGeckoBaseUrl();
     std::string cg_esc;
     for (char c : cg) {
@@ -935,12 +935,14 @@ esp_err_t HandleNewsCfg(httpd_req_t* req) {
     cJSON* digest_min = cJSON_GetObjectItem(root, "digest_min");
     cJSON* voice = cJSON_GetObjectItem(root, "voice");
     cJSON* speed = cJSON_GetObjectItem(root, "speed");
+    cJSON* read_title_only = cJSON_GetObjectItem(root, "read_title_only");
     if (cJSON_IsBool(realtime)) cfg.realtime_enabled = cJSON_IsTrue(realtime);
     if (cJSON_IsNumber(poll)) cfg.poll_sec = poll->valueint;
     if (cJSON_IsBool(digest)) cfg.digest_enabled = cJSON_IsTrue(digest);
     if (cJSON_IsNumber(digest_min)) cfg.digest_min = digest_min->valueint;
     if (cJSON_IsString(voice) && voice->valuestring[0] != '\0') cfg.voice = voice->valuestring;
     if (cJSON_IsNumber(speed)) cfg.speed = speed->valueint;
+    if (cJSON_IsBool(read_title_only)) cfg.read_title_only = cJSON_IsTrue(read_title_only);
     cJSON_Delete(root);
     std::string error;
     return SendOk(req, web3::SetNewsBroadcastConfig(cfg, error), error);

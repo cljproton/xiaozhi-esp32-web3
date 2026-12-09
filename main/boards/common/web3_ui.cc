@@ -266,7 +266,7 @@ void CreateUi() {
     // 持仓大卡
     g_ui.card = lv_obj_create(g_ui.root);
     lv_obj_remove_style_all(g_ui.card);
-    lv_obj_set_size(g_ui.card, LV_PCT(100), 238);
+    lv_obj_set_size(g_ui.card, LV_PCT(100), 206);  // 240 - 34 = 206
     lv_obj_set_pos(g_ui.card, 0, 34);
     StyleCard(g_ui.card);
     lv_obj_clear_flag(g_ui.card, LV_OBJ_FLAG_SCROLLABLE);
@@ -282,7 +282,7 @@ void CreateUi() {
 
     g_ui.body = lv_obj_create(g_ui.card);
     lv_obj_remove_style_all(g_ui.body);
-    lv_obj_set_size(g_ui.body, 208, 200);
+    lv_obj_set_size(g_ui.body, 208, 176);  // fit within card (30+176=206)
     lv_obj_set_pos(g_ui.body, 8, 30);
     lv_obj_set_style_bg_opa(g_ui.body, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(g_ui.body, 0, 0);
@@ -309,31 +309,34 @@ void CreateUi() {
     lv_obj_center(g_ui.coin_icon_img);
     lv_obj_add_flag(g_ui.coin_icon_img, LV_OBJ_FLAG_HIDDEN);
 
+    // Line 1: Symbol (left, large) + Chain name (right, small) at y=8
     g_ui.coin_symbol = MakeLabel(g_ui.body, &BUILTIN_TEXT_FONT, C(0xF3F7F4));
     lv_obj_set_pos(g_ui.coin_symbol, 56, 8);
-    lv_obj_set_width(g_ui.coin_symbol, 152);
+    lv_obj_set_width(g_ui.coin_symbol, 80);
 
     g_ui.coin_chain = MakeLabel(g_ui.body, &font_noto_sans_basic_14_1, C(0x49DCB1));
-    lv_obj_set_pos(g_ui.coin_chain, 72, 40);
-    lv_obj_set_width(g_ui.coin_chain, 136);
+    lv_obj_align(g_ui.coin_chain, LV_ALIGN_TOP_RIGHT, -4, 8);
+    lv_obj_set_width(g_ui.coin_chain, 110);
+    lv_obj_set_style_text_align(g_ui.coin_chain, LV_TEXT_ALIGN_RIGHT, 0);
 
-    g_ui.coin_amount = MakeLabel(g_ui.body, &BUILTIN_TEXT_FONT, C(0xF3F7F4));
-    lv_obj_set_pos(g_ui.coin_amount, 0, 72);
-    lv_obj_set_width(g_ui.coin_amount, 140);
-    lv_label_set_long_mode(g_ui.coin_amount, LV_LABEL_LONG_SCROLL_CIRCULAR);
-
+    // Line 2: Price + Change (right) at y=40
     g_ui.coin_price = MakeLabel(g_ui.body, &font_noto_sans_basic_14_1, C(0x8D9893));
-    lv_obj_set_pos(g_ui.coin_price, 0, 106);
-    lv_obj_set_width(g_ui.coin_price, 160);
+    lv_obj_align(g_ui.coin_price, LV_ALIGN_TOP_RIGHT, -52, 40);
+    lv_obj_set_width(g_ui.coin_price, 96);
     lv_obj_set_style_text_align(g_ui.coin_price, LV_TEXT_ALIGN_RIGHT, 0);
 
     g_ui.coin_change = MakeLabel(g_ui.body, &font_noto_sans_basic_14_1, C(0x7CFF8A));
-    lv_obj_set_pos(g_ui.coin_change, 160, 106);
+    lv_obj_align(g_ui.coin_change, LV_ALIGN_TOP_RIGHT, -4, 40);
     lv_obj_set_width(g_ui.coin_change, 48);
     lv_obj_set_style_text_align(g_ui.coin_change, LV_TEXT_ALIGN_RIGHT, 0);
 
+    g_ui.coin_amount = MakeLabel(g_ui.body, &BUILTIN_TEXT_FONT, C(0x0096FF));
+    lv_obj_set_pos(g_ui.coin_amount, 0, 72);
+    lv_obj_set_width(g_ui.coin_amount, 208);  // full width
+    lv_label_set_long_mode(g_ui.coin_amount, LV_LABEL_LONG_SCROLL_CIRCULAR);
+
     g_ui.coin_chart = lv_line_create(g_ui.body);
-    lv_obj_set_pos(g_ui.coin_chart, 0, 170);
+    lv_obj_set_pos(g_ui.coin_chart, 0, 105);  // move up: was 140 (cut off), now 105  // was 170, now fits in 176px body
     lv_obj_set_size(g_ui.coin_chart, 208, 28);
     lv_obj_set_style_line_width(g_ui.coin_chart, 3, 0);
     lv_obj_set_style_line_rounded(g_ui.coin_chart, true, 0);
