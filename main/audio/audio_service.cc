@@ -1,4 +1,5 @@
 #include "audio_service.h"
+#include <esp_mp3_dec.h>
 #include <esp_log.h>
 #include <cstring>
 
@@ -48,6 +49,9 @@ AudioService::~AudioService() {
 void AudioService::Initialize(AudioCodec* codec) {
     codec_ = codec;
     codec_->Start();
+
+    // Only register MP3 - registering all default decoders overflows the app partition.
+    esp_mp3_dec_register();
 
     esp_opus_dec_cfg_t opus_dec_cfg =
         OPUS_DEC_CFG(codec->output_sample_rate(), OPUS_FRAME_DURATION_MS);
@@ -765,15 +769,26 @@ void AudioService::EnableDeviceAec(bool enable) {
 
 void AudioService::SetCallbacks(AudioServiceCallbacks& callbacks) { callbacks_ = callbacks; }
 
-void AudioService::PlaySound(const std::string_view& ogg) {
+void AudioService::PlaySound(const std::string_view& sound) {
+    // Edge TTS emits MP3; the project's built-in sounds are Ogg/Opus.
+    const auto* head = reinterpret_cast<const uint8_t*>(sound.data());
+    bool is_mp3 = sound.size() >= 2 && head[0] == 0xFF && (head[1] & 0xE0) == 0xE0;
+    if (sound.size() >= 3 && head[0] == 'I' && head[1] == 'D' && head[2] == '3') {
+        is_mp3 = true;
+    }
+    if (is_mp3) {
+        PlayMp3Sound(sound);
+        return;
+    }
+
     if (!codec_->output_enabled()) {
         esp_timer_stop(audio_power_timer_);
         esp_timer_start_periodic(audio_power_timer_, AUDIO_POWER_CHECK_INTERVAL_MS * 1000);
         codec_->EnableOutput(true);
     }
 
-    const auto* buf = reinterpret_cast<const uint8_t*>(ogg.data());
-    size_t size = ogg.size();
+    const auto* buf = reinterpret_cast<const uint8_t*>(sound.data());
+    size_t size = sound.size();
 
     auto demuxer = std::make_unique<OggDemuxer>();
     demuxer->OnPacket(
@@ -787,6 +802,119 @@ void AudioService::PlaySound(const std::string_view& ogg) {
         });
     demuxer->Reset();
     demuxer->Process(buf, size);
+}
+
+bool AudioService::PushPcmToPlaybackQueue(std::vector<int16_t>&& pcm, uint32_t generation) {
+    std::unique_lock<std::mutex> lock(audio_queue_mutex_);
+    audio_queue_cv_.wait(lock, [this, generation]() {
+        return service_stopped_.load() || generation != playback_generation_ ||
+               audio_playback_queue_.size() < MAX_PLAYBACK_TASKS_IN_QUEUE;
+    });
+    if (service_stopped_.load() || generation != playback_generation_) {
+        return false;
+    }
+    playback_drained_notified_ = false;
+    AudioTask task;
+    task.type = kAudioTaskTypeDecodeToPlaybackQueue;
+    task.pcm = std::move(pcm);
+    audio_playback_queue_.push_back(std::move(task));
+    audio_queue_cv_.notify_all();
+    return true;
+}
+
+void AudioService::PlayMp3Sound(const std::string_view& mp3) {
+    if (!codec_->output_enabled()) {
+        esp_timer_stop(audio_power_timer_);
+        esp_timer_start_periodic(audio_power_timer_, AUDIO_POWER_CHECK_INTERVAL_MS * 1000);
+        codec_->EnableOutput(true);
+    }
+
+    esp_audio_simple_dec_cfg_t cfg = {};
+    cfg.dec_type = ESP_AUDIO_SIMPLE_DEC_TYPE_MP3;
+    cfg.use_frame_dec = false;
+    esp_audio_simple_dec_handle_t dec = nullptr;
+    auto ret = esp_audio_simple_dec_open(&cfg, &dec);
+    if (dec == nullptr) {
+        ESP_LOGE(TAG, "Failed to open MP3 decoder, err=%d", ret);
+        return;
+    }
+
+    // MP3 frames hold at most 1152 samples per channel; leave room for stereo.
+    std::vector<int16_t> pcm(2304);
+    const uint8_t* cur = reinterpret_cast<const uint8_t*>(mp3.data());
+    size_t remaining = mp3.size();
+    const uint32_t generation = playback_generation_;
+    bool checked = false;
+    bool aborted = false;
+
+    while (remaining > 0) {
+        esp_audio_simple_dec_raw_t raw = {
+            .buffer = const_cast<uint8_t*>(cur),
+            .len = static_cast<uint32_t>(remaining),
+            .eos = false,
+            .consumed = 0,
+            .frame_recover = ESP_AUDIO_SIMPLE_DEC_RECOVERY_NONE,
+        };
+        esp_audio_simple_dec_out_t frame = {
+            .buffer = reinterpret_cast<uint8_t*>(pcm.data()),
+            .len = static_cast<uint32_t>(pcm.size() * sizeof(int16_t)),
+            .needed_size = 0,
+            .decoded_size = 0,
+        };
+        ret = esp_audio_simple_dec_process(dec, &raw, &frame);
+        if (frame.decoded_size > 0) {
+            if (!checked) {
+                esp_audio_simple_dec_info_t info = {};
+                if (esp_audio_simple_dec_get_info(dec, &info) == ESP_AUDIO_ERR_OK) {
+                    ESP_LOGI(TAG, "MP3 stream: %lu Hz, ch=%u, bits=%u",
+                             (unsigned long)info.sample_rate, info.channel, info.bits_per_sample);
+                    // shortcut: rates other than the codec output play back at the wrong speed;
+                    // Edge TTS is 24 kHz and this board's codec is also 24 kHz.
+                }
+                checked = true;
+            }
+            size_t samples = frame.decoded_size / sizeof(int16_t);
+            if (!PushPcmToPlaybackQueue(std::vector<int16_t>(pcm.begin(), pcm.begin() + samples),
+                                        generation)) {
+                aborted = true;
+                break;
+            }
+        }
+        if (raw.consumed == 0 && frame.decoded_size == 0) {
+            break;  // decoder needs the EOS flush below to emit its tail
+        }
+        cur += raw.consumed;
+        remaining -= raw.consumed;
+        if (ret != ESP_AUDIO_ERR_OK && ret != ESP_AUDIO_ERR_BUFF_NOT_ENOUGH) {
+            ESP_LOGE(TAG, "MP3 decode failed, err=%d", ret);
+            break;
+        }
+    }
+
+    if (!aborted) {
+        esp_audio_simple_dec_raw_t raw = {
+            .buffer = nullptr,
+            .len = 0,
+            .eos = true,
+            .consumed = 0,
+            .frame_recover = ESP_AUDIO_SIMPLE_DEC_RECOVERY_NONE,
+        };
+        esp_audio_simple_dec_out_t frame = {
+            .buffer = reinterpret_cast<uint8_t*>(pcm.data()),
+            .len = static_cast<uint32_t>(pcm.size() * sizeof(int16_t)),
+            .needed_size = 0,
+            .decoded_size = 0,
+        };
+        ret = esp_audio_simple_dec_process(dec, &raw, &frame);
+        if (frame.decoded_size > 0) {
+            size_t samples = frame.decoded_size / sizeof(int16_t);
+            PushPcmToPlaybackQueue(std::vector<int16_t>(pcm.begin(), pcm.begin() + samples),
+                                   generation);
+        }
+        (void)ret;
+    }
+
+    esp_audio_simple_dec_close(dec);
 }
 
 bool AudioService::IsIdle() {

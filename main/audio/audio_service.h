@@ -14,6 +14,7 @@
 #include <model_path.h>
 #include "esp_ae_rate_cvt.h"
 #include "esp_audio_enc.h"
+#include "esp_audio_simple_dec.h"
 #include "esp_audio_types.h"
 #include "esp_opus_dec.h"
 #include "esp_opus_enc.h"
@@ -150,6 +151,9 @@ public:
     void SetModelsList(srmodel_list_t* models_list);
 
 private:
+    void PlayMp3Sound(const std::string_view& mp3);
+    bool PushPcmToPlaybackQueue(std::vector<int16_t>&& pcm, uint32_t generation);
+
     AudioCodec* codec_ = nullptr;
     AudioServiceCallbacks callbacks_;
     std::unique_ptr<AudioEngine> audio_engine_;

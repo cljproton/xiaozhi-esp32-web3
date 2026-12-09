@@ -769,15 +769,7 @@ esp_err_t HandleTtsTest(httpd_req_t* req) {
     if (text.empty()) {
         return SendOk(req, false, "文本不能为空");
     }
-    std::string error;
-    // Use a default voice and speed for testing
-    web3::NewsBroadcastConfig cfg = web3::GetNewsBroadcastConfig();
-    std::string audio, err;
-    bool ok = web3::SynthesizeNewsSpeech(text, cfg.voice, cfg.speed, audio, err);
-    if (!ok) {
-        return SendOk(req, false, err);
-    }
-    // Queue the audio for playback
+    // SpeakerTask synthesizes once; synthesizing here too would waste a request.
     web3::NotifyNewsText("TTS测试：" + text);
     return SendOk(req, true, "");
 }
