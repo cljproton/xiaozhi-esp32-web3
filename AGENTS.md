@@ -81,6 +81,15 @@ The build script changes local `sdkconfig` and build state. Do not assume the bu
 - UI/assets changes: verify applicable no-display/OLED/LVGL paths and partition size.
 - Always report what was tested and what still needs physical hardware. A successful build is not hardware validation.
 
+## Build & Flash Optimization
+
+- **Incremental builds preferred**: Use `idf.py build` directly; it reuses the `build/` directory by default. Only run `idf.py fullclean` when changing targets, partition tables, or after dependency version bumps.
+- **Avoid full flash when possible**: Use `idf.py -p PORT app-flash` for code-only changes. Only run full flash (`idf.py -p PORT flash`) when partition table, bootloader, OTA data, or assets partition changes.
+- **Asset changes**: Use `idf.py -p PORT flash` only when `generated_assets.bin` or the `assets` partition changes.
+- **Bootloader/partition changes**: Require full flash (`idf.py -p PORT flash`).
+- **Target changes**: Require `idf.py fullclean` + `idf.py set-target <chip>` + full flash.
+- **SDKconfig changes**: Usually only need app rebuild + app flash; partition/Kconfig structural changes may need fullclean.
+
 ## Authoritative Documentation
 
 - Overview and SDK policy: `README.md`

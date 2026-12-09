@@ -65,6 +65,9 @@ list(APPEND SOURCES
     "boards/common/sleep_timer.cc"
     "boards/common/sy6970.cc"
     "boards/common/system_reset.cc"
+    "boards/common/web3_ui.cc"
+    "boards/common/web3_speaker.cc"
+    "boards/common/web3_mcp.cc"
 )
 if(CONFIG_XIAOZHI_NETWORK_ETHERNET)
     list(APPEND SOURCES "boards/common/ethernet_board.cc")
@@ -1234,6 +1237,7 @@ idf_component_register(SRCS ${SOURCES}
                         bt
                         fatfs
                         xiaozhi-fonts
+                        web3
                         ${MAIN_PRIV_REQUIRES_EXTRA}
                     )
 

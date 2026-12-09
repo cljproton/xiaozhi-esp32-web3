@@ -21,7 +21,7 @@
 #include <vector>
 
 LV_FONT_DECLARE(BUILTIN_TEXT_FONT);
-LV_FONT_DECLARE(font_puhui_basic_14_1);
+LV_FONT_DECLARE(font_noto_sans_basic_14_1);
 
 namespace {
 
@@ -213,15 +213,15 @@ void CreateUi() {
     lv_obj_set_style_radius(g_ui.badge, 11, 0);
     lv_obj_set_style_pad_all(g_ui.badge, 0, 0);
     lv_obj_clear_flag(g_ui.badge, LV_OBJ_FLAG_SCROLLABLE);
-    g_ui.badge_label = MakeLabel(g_ui.badge, &font_puhui_basic_14_1, C(0x8CFF6B));
+    g_ui.badge_label = MakeLabel(g_ui.badge, &font_noto_sans_basic_14_1, C(0x8CFF6B));
     lv_obj_align(g_ui.badge_label, LV_ALIGN_CENTER, 0, 0);
     lv_label_set_text(g_ui.badge_label, "WEB3");
 
-    g_ui.title = MakeLabel(g_ui.top, &font_puhui_basic_14_1, C(0xD8E2DB));
+    g_ui.title = MakeLabel(g_ui.top, &font_noto_sans_basic_14_1, C(0xD8E2DB));
     lv_obj_set_pos(g_ui.title, 52, 5);
     lv_obj_set_width(g_ui.title, 110);
 
-    g_ui.page = MakeLabel(g_ui.top, &font_puhui_basic_14_1, C(0x8A9690));
+    g_ui.page = MakeLabel(g_ui.top, &font_noto_sans_basic_14_1, C(0x8A9690));
     lv_obj_align(g_ui.page, LV_ALIGN_RIGHT_MID, 0, 0);
     lv_obj_set_style_text_align(g_ui.page, LV_TEXT_ALIGN_RIGHT, 0);
 
@@ -234,11 +234,11 @@ void CreateUi() {
         StyleCard(g_ui.info_card[i]);
         lv_obj_clear_flag(g_ui.info_card[i], LV_OBJ_FLAG_SCROLLABLE);
 
-        g_ui.info_l1[i] = MakeLabel(g_ui.info_card[i], &font_puhui_basic_14_1, C(0x8D9893));
+        g_ui.info_l1[i] = MakeLabel(g_ui.info_card[i], &font_noto_sans_basic_14_1, C(0x8D9893));
         lv_obj_set_pos(g_ui.info_l1[i], 10, 8);
         lv_obj_set_width(g_ui.info_l1[i], 140);
 
-        g_ui.info_r1[i] = MakeLabel(g_ui.info_card[i], &font_puhui_basic_14_1, C(0x49DCB1));
+        g_ui.info_r1[i] = MakeLabel(g_ui.info_card[i], &font_noto_sans_basic_14_1, C(0x49DCB1));
         lv_obj_set_width(g_ui.info_r1[i], 60);
         lv_obj_align(g_ui.info_r1[i], LV_ALIGN_TOP_RIGHT, -10, 8);
         lv_obj_set_style_text_align(g_ui.info_r1[i], LV_TEXT_ALIGN_RIGHT, 0);
@@ -248,7 +248,7 @@ void CreateUi() {
         lv_obj_set_width(g_ui.info_l2[i], 204);
         lv_label_set_long_mode(g_ui.info_l2[i], LV_LABEL_LONG_DOT);
 
-        g_ui.info_l3[i] = MakeLabel(g_ui.info_card[i], &font_puhui_basic_14_1, C(0x8D9893));
+        g_ui.info_l3[i] = MakeLabel(g_ui.info_card[i], &font_noto_sans_basic_14_1, C(0x8D9893));
         lv_obj_set_pos(g_ui.info_l3[i], 10, 58);
         lv_obj_set_width(g_ui.info_l3[i], 204);
         lv_label_set_long_mode(g_ui.info_l3[i], LV_LABEL_LONG_DOT);
@@ -262,11 +262,11 @@ void CreateUi() {
     StyleCard(g_ui.card);
     lv_obj_clear_flag(g_ui.card, LV_OBJ_FLAG_SCROLLABLE);
 
-    g_ui.head_left = MakeLabel(g_ui.card, &font_puhui_basic_14_1, C(0xF3F7F4));
+    g_ui.head_left = MakeLabel(g_ui.card, &font_noto_sans_basic_14_1, C(0xF3F7F4));
     lv_obj_set_pos(g_ui.head_left, 10, 8);
     lv_obj_set_width(g_ui.head_left, 120);
 
-    g_ui.head_right = MakeLabel(g_ui.card, &font_puhui_basic_14_1, C(0x8D9893));
+    g_ui.head_right = MakeLabel(g_ui.card, &font_noto_sans_basic_14_1, C(0x8D9893));
     lv_obj_set_width(g_ui.head_right, 92);
     lv_obj_align(g_ui.head_right, LV_ALIGN_TOP_RIGHT, -10, 8);
     lv_obj_set_style_text_align(g_ui.head_right, LV_TEXT_ALIGN_RIGHT, 0);
@@ -300,11 +300,11 @@ void CreateUi() {
         lv_obj_set_style_border_width(g_ui.row_div[i], 0, 0);
         lv_obj_set_style_radius(g_ui.row_div[i], 0, 0);
 
-        g_ui.row_left[i] = MakeLabel(g_ui.row[i], &font_puhui_basic_14_1, C(0xD8E2DB));
+        g_ui.row_left[i] = MakeLabel(g_ui.row[i], &font_noto_sans_basic_14_1, C(0xD8E2DB));
         lv_obj_set_pos(g_ui.row_left[i], 2, 2);
         lv_obj_set_width(g_ui.row_left[i], 126);
 
-        g_ui.row_right[i] = MakeLabel(g_ui.row[i], &font_puhui_basic_14_1, C(0x8D9893));
+        g_ui.row_right[i] = MakeLabel(g_ui.row[i], &font_noto_sans_basic_14_1, C(0x8D9893));
         lv_obj_set_width(g_ui.row_right[i], 74);
         lv_obj_align(g_ui.row_right[i], LV_ALIGN_TOP_RIGHT, -2, 2);
         lv_obj_set_style_text_align(g_ui.row_right[i], LV_TEXT_ALIGN_RIGHT, 0);
@@ -319,8 +319,8 @@ void CreateUi() {
         lv_obj_set_style_border_width(g_ui.row_icon[i], 0, 0);
         lv_obj_set_style_pad_all(g_ui.row_icon[i], 0, 0);
         lv_obj_clear_flag(g_ui.row_icon[i], LV_OBJ_FLAG_SCROLLABLE);
-        g_ui.row_icon_label[i] = MakeLabel(g_ui.row_icon[i], &font_puhui_basic_14_1, C(0x0A0F13));
-        lv_obj_set_style_text_font(g_ui.row_icon_label[i], &font_puhui_basic_14_1, 0);
+        g_ui.row_icon_label[i] = MakeLabel(g_ui.row_icon[i], &font_noto_sans_basic_14_1, C(0x0A0F13));
+        lv_obj_set_style_text_font(g_ui.row_icon_label[i], &font_noto_sans_basic_14_1, 0);
         lv_obj_align(g_ui.row_icon_label[i], LV_ALIGN_CENTER, 0, 0);
 
         g_ui.row_icon_img[i] = lv_image_create(g_ui.row_icon[i]);
@@ -463,7 +463,7 @@ void RenderInfo(const char* ip) {
     SetText(g_ui.info_l1[1], "安全模式");
     SetText(g_ui.info_r1[1], "SAFE");
     lv_obj_set_style_text_color(g_ui.info_r1[1], C(0x8CFF6B), 0);
-    lv_obj_set_style_text_font(g_ui.info_l2[1], &font_puhui_basic_14_1, 0);
+    lv_obj_set_style_text_font(g_ui.info_l2[1], &font_noto_sans_basic_14_1, 0);
     lv_obj_set_style_text_color(g_ui.info_l2[1], C(0xD8E2DB), 0);
     SetText(g_ui.info_l2[1], "只读钱包 · 私钥不入设备");
     SetText(g_ui.info_l3[1], "长按 BOOT 重看 / 持仓页长按音量键切钱包");
@@ -490,7 +490,7 @@ void RenderAddressPage(int page) {
             ShowObj(g_ui.info_card[i]);
             SetText(g_ui.info_l1[i], "空位");
             SetText(g_ui.info_r1[i], "");
-            lv_obj_set_style_text_font(g_ui.info_l2[i], &font_puhui_basic_14_1, 0);
+            lv_obj_set_style_text_font(g_ui.info_l2[i], &font_noto_sans_basic_14_1, 0);
             lv_obj_set_style_text_color(g_ui.info_l2[i], C(0x66726C), 0);
             SetText(g_ui.info_l2[i], "可在管理页继续添加地址");
             SetText(g_ui.info_l3[i], "");
@@ -502,7 +502,7 @@ void RenderAddressPage(int page) {
         std::string chain = (w.chain == "BTC") ? "Bitcoin" : "EVM";
         SetText(g_ui.info_r1[i], chain);
         lv_obj_set_style_text_color(g_ui.info_r1[i], w.chain == "BTC" ? C(0xFFBF5F) : C(0x49DCB1), 0);
-        lv_obj_set_style_text_font(g_ui.info_l2[i], &font_puhui_basic_14_1, 0);
+        lv_obj_set_style_text_font(g_ui.info_l2[i], &font_noto_sans_basic_14_1, 0);
         lv_obj_set_style_text_color(g_ui.info_l2[i], C(0xF3F7F4), 0);
         SetText(g_ui.info_l2[i], ShortAddr(w.addr));
         lv_obj_set_style_text_color(g_ui.info_l3[i], C(0x8D9893), 0);
@@ -622,7 +622,7 @@ void RenderAssetsCard(const WalletCard& card, int wallet_index, int wallet_count
             SetCoinIcon(i, "", false);
             lv_obj_add_flag(g_ui.row_chart[i], LV_OBJ_FLAG_HIDDEN);
             lv_obj_set_style_text_color(g_ui.row_left[i], C(0x49DCB1), 0);
-            lv_obj_set_style_text_font(g_ui.row_left[i], &font_puhui_basic_14_1, 0);
+            lv_obj_set_style_text_font(g_ui.row_left[i], &font_noto_sans_basic_14_1, 0);
             lv_obj_set_width(g_ui.row_left[i], 200);
             SetText(g_ui.row_left[i], line.left);
             HideObj(g_ui.row_right[i]);
@@ -638,7 +638,7 @@ void RenderAssetsCard(const WalletCard& card, int wallet_index, int wallet_count
         } else {
             lv_obj_add_flag(g_ui.row_chart[i], LV_OBJ_FLAG_HIDDEN);
         }
-        lv_obj_set_style_text_font(g_ui.row_left[i], &font_puhui_basic_14_1, 0);
+        lv_obj_set_style_text_font(g_ui.row_left[i], &font_noto_sans_basic_14_1, 0);
         lv_obj_set_style_text_color(g_ui.row_left[i], fiat_line ? C(0x8D9893) : C(0xF3F7F4), 0);
         int left_w = line.right.empty() ? 200 : 126;
         if (show_icon) left_w -= 20;

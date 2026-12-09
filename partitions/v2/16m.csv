@@ -5,4 +5,4 @@ otadata,  data, ota,     0x109000,  0x2000,
 phy_init, data, phy,     0x10b000,  0x1000,
 ota_0,    app,  ota_0,   0x110000,  0x300000,
 ota_1,    app,  ota_1,   ,          0x300000,
-assets,   data, spiffs,  0x800000,  8M
+assets,   data, spiffs,  0x800000,  6M

@@ -18,7 +18,7 @@ const char* const kAllowedPrefixes[] = {
     "https://api.jinse.com.cn/",
     "https://web-api.odaily.news/",
     "https://mempool.space/",
-    "https://api.coingecko.com/",
+    "https://cdn.jsdelivr.net/",
 };
 
 // 用户在管理页配置的 RPC。只接受 https，且只在配置过的 origin 上放行。
