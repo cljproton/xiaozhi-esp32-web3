@@ -311,9 +311,9 @@ void CreateUi() {
 
         g_ui.row_icon[i] = lv_obj_create(g_ui.row[i]);
         lv_obj_remove_style_all(g_ui.row_icon[i]);
-        lv_obj_set_size(g_ui.row_icon[i], 16, 16);
-        lv_obj_set_pos(g_ui.row_icon[i], 2, 2);
-        lv_obj_set_style_radius(g_ui.row_icon[i], 8, 0);
+        lv_obj_set_size(g_ui.row_icon[i], 20, 20);
+        lv_obj_set_pos(g_ui.row_icon[i], 2, 0);
+        lv_obj_set_style_radius(g_ui.row_icon[i], 10, 0);
         lv_obj_set_style_bg_color(g_ui.row_icon[i], C(0xF7931A), 0);
         lv_obj_set_style_bg_opa(g_ui.row_icon[i], LV_OPA_COVER, 0);
         lv_obj_set_style_border_width(g_ui.row_icon[i], 0, 0);
@@ -324,7 +324,7 @@ void CreateUi() {
         lv_obj_align(g_ui.row_icon_label[i], LV_ALIGN_CENTER, 0, 0);
 
         g_ui.row_icon_img[i] = lv_image_create(g_ui.row_icon[i]);
-        lv_obj_set_size(g_ui.row_icon_img[i], 16, 16);
+        lv_obj_set_size(g_ui.row_icon_img[i], 20, 20);
         lv_obj_center(g_ui.row_icon_img[i]);
         lv_obj_add_flag(g_ui.row_icon_img[i], LV_OBJ_FLAG_HIDDEN);
 
@@ -541,7 +541,7 @@ void SetCoinIcon(int idx, const std::string& symbol, bool visible) {
         lv_obj_clear_flag(g_ui.row_icon_label[idx], LV_OBJ_FLAG_HIDDEN);
     }
     lv_obj_clear_flag(g_ui.row_icon[idx], LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_pos(g_ui.row_left[idx], 22, 2);
+    lv_obj_set_pos(g_ui.row_left[idx], 26, 2);
 }
 
 void SetSparkline(int idx, const std::string& coin_id, bool visible) {
@@ -641,7 +641,7 @@ void RenderAssetsCard(const WalletCard& card, int wallet_index, int wallet_count
         lv_obj_set_style_text_font(g_ui.row_left[i], &font_noto_sans_basic_14_1, 0);
         lv_obj_set_style_text_color(g_ui.row_left[i], fiat_line ? C(0x8D9893) : C(0xF3F7F4), 0);
         int left_w = line.right.empty() ? 200 : 126;
-        if (show_icon) left_w -= 20;
+        if (show_icon) left_w -= 24;
         if (!fiat_line && !line.coin_id.empty()) left_w -= 56; // 代币行给走势图留空间
         if (left_w < 60) left_w = 60;
         lv_obj_set_width(g_ui.row_left[i], left_w);

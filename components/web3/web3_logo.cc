@@ -24,7 +24,7 @@ namespace {
 constexpr const char* kTag = "web3_logo";
 constexpr const char* kNvsNs = "web3";
 constexpr const char* kNvsPrefix = "logo_";
-constexpr int kSize = 16;
+constexpr int kSize = 20;
 
 const char* const kSymbols[] = {"BTC", "ETH", "BNB", "SOL", "USDT", "USDC"};
 constexpr int kNumSymbols = 6;
@@ -100,15 +100,32 @@ bool DownloadIcon(int idx, std::vector<uint8_t>& px, lv_img_dsc_t& dsc) {
     }
     px.resize(kSize * kSize * 3);
     const size_t alpha_off = kSize * kSize * 2;  // RGB565 plane then A8 plane
+    // Box-filter downscale: average every source pixel mapped to this destination
+    // pixel (alpha-weighted) so thin logo strokes survive the 32->20 reduction.
     for (int y = 0; y < kSize; y++) {
+        int y0 = y * h / kSize;
+        int y1 = (y + 1) * h / kSize;
+        if (y1 <= y0) y1 = y0 + 1;
         for (int x = 0; x < kSize; x++) {
-            unsigned sx = static_cast<unsigned>(x) * w / kSize;
-            unsigned sy = static_cast<unsigned>(y) * h / kSize;
-            unsigned char* p = decoded + (sy * w + sx) * 4;
-            uint16_t v = static_cast<uint16_t>(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3));
+            int x0 = x * w / kSize;
+            int x1 = (x + 1) * w / kSize;
+            if (x1 <= x0) x1 = x0 + 1;
+            uint32_t sr = 0, sg = 0, sb = 0, sa = 0;
+            for (int sy = y0; sy < y1; sy++) {
+                for (int sx = x0; sx < x1; sx++) {
+                    const unsigned char* p = decoded + (sy * w + sx) * 4;
+                    sr += p[0]; sg += p[1]; sb += p[2]; sa += p[3];
+                }
+            }
+            uint32_t n = (uint32_t)((x1 - x0) * (y1 - y0));
+            uint8_t r = static_cast<uint8_t>(sr / n);
+            uint8_t g = static_cast<uint8_t>(sg / n);
+            uint8_t b = static_cast<uint8_t>(sb / n);
+            uint8_t a = static_cast<uint8_t>(sa / n);
+            uint16_t v = static_cast<uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
             size_t color = (static_cast<size_t>(y) * kSize + x) * 2;
             px[color] = v & 0xff; px[color + 1] = v >> 8;
-            px[alpha_off + y * kSize + x] = p[3];
+            px[alpha_off + y * kSize + x] = a;
         }
     }
     free(decoded);
