@@ -514,6 +514,13 @@ void SetBigCoinIcon(const std::string& symbol, bool visible) {
 
     const char* icon_path = web3_logo::GetIconPath(sym.c_str());
     if (icon_path != nullptr) {
+        lv_image_header_t hdr;
+        if (lv_image_decoder_get_info(icon_path, &hdr) != LV_RESULT_OK) {
+            ESP_LOGW(kTag, "icon decode info failed: %s", icon_path);
+            icon_path = nullptr;
+        }
+    }
+    if (icon_path != nullptr) {
         lv_image_set_src(g_ui.coin_icon_img, icon_path);
         ShowObj(g_ui.coin_icon_img);
         HideObj(g_ui.coin_icon_label);

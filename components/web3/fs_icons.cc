@@ -6,9 +6,26 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cctype>
+#include <cerrno>
+#include <cstring>
+
 #define TAG "fs_icons"
 
 namespace fs_icons {
+
+namespace {
+
+// LittleFS 区分大小写，文件名统一用小写符号（如 eth.png）
+std::string Lower(const char* symbol) {
+    std::string s = symbol ? symbol : "";
+    for (auto& c : s) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+std::string FilePath(const char* symbol) { return "/icons/icon/" + Lower(symbol) + ".png"; }
+
+}  // namespace
 
 bool Mount() {
     esp_vfs_littlefs_conf_t conf = {
@@ -44,22 +61,12 @@ bool Mount() {
 }
 
 bool Exists(const char* symbol) {
-    char path[64];
-    snprintf(path, sizeof(path), "/icons/icon/%s.png", symbol);
     struct stat st;
-    return stat(path, &st) == 0;
+    return stat(FilePath(symbol).c_str(), &st) == 0 && st.st_size > 0;
 }
 
-std::string GetPath(const char* symbol) {
-    char path[64];
-    snprintf(path, sizeof(path), "L:icon/%s.png", symbol);
-    return std::string(path);
-}
+std::string GetPath(const char* symbol) { return "L:/icon/" + Lower(symbol) + ".png"; }
 
-bool Remove(const char* symbol) {
-    char path[64];
-    snprintf(path, sizeof(path), "/icons/icon/%s.png", symbol);
-    return unlink(path) == 0;
-}
+bool Remove(const char* symbol) { return unlink(FilePath(symbol).c_str()) == 0; }
 
 }  // namespace fs_icons

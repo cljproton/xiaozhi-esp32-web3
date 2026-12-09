@@ -194,6 +194,9 @@ const char* GetIconPath(const char* symbol) {
     }
     if (!g_mounted) return nullptr;
 
+    // 文件还没下载完时返回 nullptr，让屏幕先显示字母徽标
+    if (!fs_icons::Exists(symbol)) return nullptr;
+
     static thread_local std::string cached_path;
     cached_path = fs_icons::GetPath(symbol);
     return cached_path.c_str();
