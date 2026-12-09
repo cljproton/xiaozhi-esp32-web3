@@ -31,7 +31,7 @@ const char* const kSymbols[] = {"BTC", "ETH", "BNB", "SOL", "USDT", "USDC"};
 constexpr int kNumSymbols = 6;
 const char* const kIconBase = "https://cdn.jsdelivr.net/npm/cryptocurrency-icons@0.18.1/32/color/";
 
-static uint8_t g_pixels[kNumSymbols][kSize * kSize * 3];
+static uint8_t g_pixels[kNumSymbols][kSize * kSize * 4];
 static lv_img_dsc_t g_icons[kNumSymbols];
 static bool g_ready[kNumSymbols] = {};
 static std::mutex g_mutex;
@@ -58,7 +58,7 @@ bool LoadFromNvs(int idx, std::vector<uint8_t>& px, lv_img_dsc_t& dsc) {
     if (nvs_open(kNvsNs, NVS_READONLY, &h) != ESP_OK) return false;
     size_t len = 0;
     esp_err_t err = nvs_get_blob(h, key.c_str(), nullptr, &len);
-    if (err != ESP_OK || len != static_cast<size_t>(kSize * kSize * 3)) {
+    if (err != ESP_OK || len != static_cast<size_t>(kSize * kSize * 4)) {
         nvs_close(h); return false;
     }
     px.resize(len);
@@ -67,8 +67,8 @@ bool LoadFromNvs(int idx, std::vector<uint8_t>& px, lv_img_dsc_t& dsc) {
     if (err != ESP_OK) return false;
     dsc = {};
     dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-    dsc.header.cf = LV_COLOR_FORMAT_RGB565A8;
-    dsc.header.w = kSize; dsc.header.h = kSize; dsc.header.stride = kSize * 2;
+    dsc.header.cf = LV_COLOR_FORMAT_ARGB8888;
+    dsc.header.w = kSize; dsc.header.h = kSize; dsc.header.stride = kSize * 4;
     dsc.data = px.data(); dsc.data_size = px.size();
     return true;
 }
@@ -89,47 +89,55 @@ bool DownloadIcon(int idx, std::vector<uint8_t>& px, lv_img_dsc_t& dsc) {
     std::string png;
     if (!web3::HttpGet(url, png) || png.empty()) return false;
 
-    // Decode PNG to PSRAM (max 64x64 RGBA = 16KB)
-    unsigned char* decoded = (unsigned char*)heap_caps_malloc(64 * 64 * 4, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!decoded) return false;
+    unsigned char* decoded = nullptr;
     unsigned w = 0, h = 0;
     unsigned err = lodepng_decode32(&decoded, &w, &h,
                                     reinterpret_cast<const unsigned char*>(png.data()), png.size());
     if (err != 0 || decoded == nullptr || w == 0 || h == 0 || w > 64 || h > 64) {
-        heap_caps_free(decoded);
+        if (decoded) free(decoded);
         return false;
     }
-    px.resize(kSize * kSize * 3);
-    const size_t alpha_off = kSize * kSize * 2;  // RGB565 plane then A8 plane
+    px.resize(kSize * kSize * 4);
     if (w == kSize && h == kSize) {
         for (int y = 0; y < kSize; y++) {
             for (int x = 0; x < kSize; x++) {
                 const unsigned char* p = decoded + (y * w + x) * 4;
-                uint16_t v = static_cast<uint16_t>(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3));
-                size_t color = (static_cast<size_t>(y) * kSize + x) * 2;
-                px[color] = v & 0xff; px[color + 1] = v >> 8;
-                px[alpha_off + y * kSize + x] = p[3];
+                // Premultiply alpha
+                uint8_t a = p[3];
+                uint8_t r = (p[0] * a) / 255;
+                uint8_t g = (p[1] * a) / 255;
+                uint8_t b = (p[2] * a) / 255;
+                size_t off = (static_cast<size_t>(y) * kSize + x) * 4;
+                // ARGB8888: little-endian = B, G, R, A in memory
+                px[off] = b;
+                px[off + 1] = g;
+                px[off + 2] = r;
+                px[off + 3] = a;
             }
         }
     } else {
-        // Fallback: nearest-neighbor
         for (int y = 0; y < kSize; y++) {
             for (int x = 0; x < kSize; x++) {
                 int sx = x * w / kSize;
                 int sy = y * h / kSize;
                 const unsigned char* p = decoded + (sy * w + sx) * 4;
-                uint16_t v = static_cast<uint16_t>(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3));
-                size_t color = (static_cast<size_t>(y) * kSize + x) * 2;
-                px[color] = v & 0xff; px[color + 1] = v >> 8;
-                px[alpha_off + y * kSize + x] = p[3];
+                uint8_t a = p[3];
+                uint8_t r = (p[0] * a) / 255;
+                uint8_t g = (p[1] * a) / 255;
+                uint8_t b = (p[2] * a) / 255;
+                size_t off = (static_cast<size_t>(y) * kSize + x) * 4;
+                px[off] = b;
+                px[off + 1] = g;
+                px[off + 2] = r;
+                px[off + 3] = a;
             }
         }
     }
-    heap_caps_free(decoded);
+    free(decoded);
     dsc = {};
     dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-    dsc.header.cf = LV_COLOR_FORMAT_RGB565A8;
-    dsc.header.w = kSize; dsc.header.h = kSize; dsc.header.stride = kSize * 2;
+    dsc.header.cf = LV_COLOR_FORMAT_ARGB8888;
+    dsc.header.w = kSize; dsc.header.h = kSize; dsc.header.stride = kSize * 4;
     dsc.data = px.data(); dsc.data_size = px.size();
     return true;
 }
