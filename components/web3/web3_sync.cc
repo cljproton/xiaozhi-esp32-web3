@@ -9,6 +9,7 @@
 #include <freertos/task.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -26,9 +27,9 @@ void SpeakItems(const std::vector<web3::NewsItem>& items, bool digest) {
         return;
     }
     if (digest) {
-        // 摘要模式：读取多条标题+内容
+        // 摘要模式：汇总间隔内所有消息，不限制数量
         std::string text = "新闻汇总。";
-        text += web3::BuildNewsDigest(items, 6);
+        text += web3::BuildNewsDigest(items, SIZE_MAX);
         if (!text.empty()) {
             ESP_LOGI(kTag, "news speak digest (%u items)", (unsigned)items.size());
             web3::NotifyNewsText(text);

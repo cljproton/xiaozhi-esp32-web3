@@ -143,6 +143,22 @@ void Store(const std::string& source, std::vector<Item> items) {
         return;  // 该源失败时保留上一轮缓存
     }
     std::lock_guard<std::mutex> lock(g_mutex);
+
+    // 启动后首次调用：把现有缓存全部标记为已见，不再入队播报
+    static bool s_first_store = true;
+    if (s_first_store) {
+        s_first_store = false;
+        for (const auto& item : items) {
+            std::string key = item.id.empty() ? (source + ":t:" + item.text) : SeenKey(source, item.id);
+            if (!IsSeenLocked(key)) {
+                MarkSeenLocked(key);  // 标记为已见，不入队
+            }
+        }
+        g_cache[source] = std::move(items);
+        // 立即落盘缓存，供下次启动复用（但 seen 不落盘）
+        return;
+    }
+
     for (const auto& item : items) {
         std::string key = item.id.empty() ? (source + ":t:" + item.text) : SeenKey(source, item.id);
         if (IsSeenLocked(key)) {
@@ -156,7 +172,7 @@ void Store(const std::string& source, std::vector<Item> items) {
         }
     }
     g_cache[source] = std::move(items);
-    // 缓存到 NVS，重启后立即可用
+    // 缓存到 NVS，重启后立即可用（seen 不落盘，保证启动后只播新消息）
     cJSON* root = cJSON_CreateObject();
     for (const auto& src : kSources) {
         auto it = g_cache.find(src);
