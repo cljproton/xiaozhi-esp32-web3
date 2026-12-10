@@ -695,11 +695,19 @@ void ScreenTask(void*) {
     bool boot_done = false;
     bool boot_started = false;
     char ip[24] = {0};
+    std::string last_lang;
 
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(500));
         int64_t now = esp_timer_get_time() / 1000;
         int64_t page_ms = PageMs();
+
+        // 语言切换后强制重渲染屏幕
+        std::string cur_lang = web3::LangCode() ? web3::LangCode() : "";
+        if (cur_lang != last_lang) {
+            last_lang = cur_lang;
+            rendered = kModeNone;  // 触发下一帧重新渲染
+        }
 
         bool have_ip = GetIp(ip, sizeof(ip));
         DeviceState state = Application::GetInstance().GetDeviceState();
