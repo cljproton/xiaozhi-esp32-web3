@@ -27,6 +27,11 @@ namespace {
 
 constexpr const char* kTag = "web3_screen";
 
+// 语言相关翻译
+inline const char* Tr(const char* zh, const char* en) {
+    return (strcmp(web3::LangCode(), "en") == 0) ? en : zh;
+}
+
 constexpr int64_t kInfoMs = 30 * 1000;
 constexpr int64_t kAddressMs = 20 * 1000;
 constexpr int64_t kIdleDelayMs = 8 * 1000;
@@ -426,29 +431,29 @@ void RenderInfo(const char* ip) {
     ShowInfoMode(true);
     lv_label_set_text(g_ui.badge_label, "WEB3");
     lv_obj_set_style_text_color(g_ui.badge_label, C(0x8CFF6B), 0);
-    SetText(g_ui.title, "管理入口");
-    SetText(g_ui.page, "本机");
+    SetText(g_ui.title, Tr("管理入口", "Web3 Vault"));
+    SetText(g_ui.page, Tr("本机", "Local"));
 
     char url[48];
     snprintf(url, sizeof(url), "%s:8080", ip);
 
-    SetText(g_ui.info_l1[0], "浏览器打开");
+    SetText(g_ui.info_l1[0], Tr("浏览器打开", "Open in Browser"));
     SetText(g_ui.info_r1[0], "LAN");
     lv_obj_set_style_text_color(g_ui.info_r1[0], C(0x49DCB1), 0);
     lv_obj_set_style_text_font(g_ui.info_l2[0], &BUILTIN_TEXT_FONT, 0);
     lv_obj_set_style_text_color(g_ui.info_l2[0], C(0xF3F7F4), 0);
     SetText(g_ui.info_l2[0], url);
     std::string pin = web3::ScreenPin();
-    SetText(g_ui.info_l3[0], pin.empty() ? "配对码已自定义（串口可查）" : ("配对码  " + pin));
+    SetText(g_ui.info_l3[0], pin.empty() ? Tr("配对码已自定义（串口可查）", "Custom PIN (see serial)") : (Tr("配对码  ", "PIN  ") + pin));
     lv_obj_set_style_text_color(g_ui.info_l3[0], pin.empty() ? C(0x8D9893) : C(0xFFBF5F), 0);
 
-    SetText(g_ui.info_l1[1], "安全模式");
+    SetText(g_ui.info_l1[1], Tr("安全模式", "Safe Mode"));
     SetText(g_ui.info_r1[1], "SAFE");
     lv_obj_set_style_text_color(g_ui.info_r1[1], C(0x8CFF6B), 0);
     lv_obj_set_style_text_font(g_ui.info_l2[1], &font_noto_sans_basic_14_1, 0);
     lv_obj_set_style_text_color(g_ui.info_l2[1], C(0xD8E2DB), 0);
-    SetText(g_ui.info_l2[1], "只读钱包 · 私钥不入设备");
-    SetText(g_ui.info_l3[1], "长按 BOOT 重看 / 持仓页长按音量键切钱包");
+    SetText(g_ui.info_l2[1], Tr("只读钱包 · 私钥不入设备", "Watch-only · No private keys"));
+    SetText(g_ui.info_l3[1], Tr("长按 BOOT 重看 / 持仓页长按音量键切钱包", "Long press BOOT / Hold volume to switch wallet"));
     lv_obj_set_style_text_color(g_ui.info_l3[1], C(0x8D9893), 0);
 }
 
@@ -461,7 +466,7 @@ void RenderAddressPage(int page) {
 
     lv_label_set_text(g_ui.badge_label, "ADDR");
     lv_obj_set_style_text_color(g_ui.badge_label, C(0x49DCB1), 0);
-    SetText(g_ui.title, "钱包地址");
+    SetText(g_ui.title, Tr("钱包地址", "Wallet Address"));
     char pbuf[24];
     snprintf(pbuf, sizeof(pbuf), "%d/%d", page + 1, pages);
     SetText(g_ui.page, pbuf);
@@ -470,11 +475,11 @@ void RenderAddressPage(int page) {
         int index = page * kAddressRows + i;
         if (index >= static_cast<int>(wallets.size())) {
             ShowObj(g_ui.info_card[i]);
-            SetText(g_ui.info_l1[i], "空位");
+            SetText(g_ui.info_l1[i], Tr("空位", "Empty"));
             SetText(g_ui.info_r1[i], "");
             lv_obj_set_style_text_font(g_ui.info_l2[i], &font_noto_sans_basic_14_1, 0);
             lv_obj_set_style_text_color(g_ui.info_l2[i], C(0x66726C), 0);
-            SetText(g_ui.info_l2[i], "可在管理页继续添加地址");
+            SetText(g_ui.info_l2[i], Tr("可在管理页继续添加地址", "Add more in settings"));
             SetText(g_ui.info_l3[i], "");
             continue;
         }
@@ -571,14 +576,14 @@ void RenderAssetsCard(const WalletCard& card, int wallet_index, int wallet_count
     ShowInfoMode(false);
     lv_label_set_text(g_ui.badge_label, "HOLD");
     lv_obj_set_style_text_color(g_ui.badge_label, C(0x8CFF6B), 0);
-    SetText(g_ui.title, "待机持仓");
+    SetText(g_ui.title, Tr("待机持仓", "Holdings"));
     char pbuf[48];
     std::string fiat = web3::FiatCode();
     for (auto& c : fiat) c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
     snprintf(pbuf, sizeof(pbuf), "%s %d/%d", fiat.c_str(), page + 1, page_count);
     SetText(g_ui.page, pbuf);
 
-    SetText(g_ui.head_left, card.alias.empty() ? "钱包" : card.alias);
+    SetText(g_ui.head_left, card.alias.empty() ? Tr("钱包", "Wallet") : card.alias);
     SetText(g_ui.head_right, ShortAddr(card.address));
 
     // Old row list is only used by the empty-state page.
@@ -590,7 +595,7 @@ void RenderAssetsCard(const WalletCard& card, int wallet_index, int wallet_count
         HideObj(g_ui.coin_icon);
         SetText(g_ui.coin_symbol, "");
         SetText(g_ui.coin_chain, "");
-        SetText(g_ui.coin_amount, "暂无持仓");
+        SetText(g_ui.coin_amount, Tr("暂无持仓", "No holdings"));
         SetText(g_ui.coin_price, "");
         SetText(g_ui.coin_change, "");
         HideObj(g_ui.coin_chart);
@@ -599,10 +604,10 @@ void RenderAssetsCard(const WalletCard& card, int wallet_index, int wallet_count
     const auto& coin = card.coins[idx];
 
     SetBigCoinIcon(coin.symbol, coin.coin_id, true);
-    SetText(g_ui.coin_symbol, coin.symbol.empty() ? "未知币种" : coin.symbol);
+    SetText(g_ui.coin_symbol, coin.symbol.empty() ? Tr("未知币种", "Unknown") : coin.symbol);
     SetText(g_ui.coin_chain, coin.chain);
     SetText(g_ui.coin_amount, coin.amount);
-    SetText(g_ui.coin_price, coin.price.empty() ? "暂无价格" : coin.price);
+    SetText(g_ui.coin_price, coin.price.empty() ? Tr("暂无价格", "No price") : coin.price);
     SetText(g_ui.coin_change, coin.change);
     lv_obj_set_style_text_color(g_ui.coin_change, lv_color_hex(coin.change_color), 0);
     SetBigSparkline(coin.coin_id, coin.has_price);
@@ -612,11 +617,11 @@ void RenderEmptyAssets() {
     ShowInfoMode(false);
     lv_label_set_text(g_ui.badge_label, "HOLD");
     lv_obj_set_style_text_color(g_ui.badge_label, C(0x8CFF6B), 0);
-    SetText(g_ui.title, "待机持仓");
+    SetText(g_ui.title, Tr("待机持仓", "Holdings"));
     std::string fiat = web3::FiatCode();
     for (auto& c : fiat) c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
     SetText(g_ui.page, fiat);
-    SetText(g_ui.head_left, "暂无持仓");
+    SetText(g_ui.head_left, Tr("暂无持仓", "No holdings"));
     SetText(g_ui.head_right, "");
 
     for (int i = 0; i < Ui::kMaxLines; i++) {
@@ -626,12 +631,12 @@ void RenderEmptyAssets() {
             ShowObj(g_ui.row[i]); ShowObj(g_ui.row_left[i]);
             lv_obj_set_width(g_ui.row_left[i], 200);
             lv_obj_set_style_text_color(g_ui.row_left[i], C(0xD8E2DB), 0);
-            SetText(g_ui.row_left[i], "去管理页登记地址后自动刷新");
+            SetText(g_ui.row_left[i], Tr("去管理页登记地址后自动刷新", "Add addresses in settings to refresh"));
         } else if (i == 1) {
             ShowObj(g_ui.row[i]); ShowObj(g_ui.row_left[i]);
             lv_obj_set_width(g_ui.row_left[i], 200);
             lv_obj_set_style_text_color(g_ui.row_left[i], C(0x8D9893), 0);
-            SetText(g_ui.row_left[i], "支持 Bitcoin / Ethereum / BSC 等");
+            SetText(g_ui.row_left[i], Tr("支持 Bitcoin / Ethereum / BSC 等", "Supports Bitcoin / Ethereum / BSC"));
         } else {
             HideObj(g_ui.row[i]);
         }

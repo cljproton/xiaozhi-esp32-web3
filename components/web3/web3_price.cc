@@ -69,12 +69,10 @@ const FeedPreset kFeeds[] = {
 };
 
 // 备用 Ethereum RPC（公开免 key）；按顺序尝试
+// 注意：只有 publicnode 稳定支持批量请求，其它多返回 403
 const char* const kEthRpcFallbacks[] = {
     "https://ethereum-rpc.publicnode.com",
-    "https://eth.drpc.org",
-    "https://eth.meowrpc.com",
-    "https://rpc.mevblocker.io",
-    "https://1rpc.io/eth",
+    "https://cloudflare-eth.com",
     "https://eth.llamarpc.com",
 };
 

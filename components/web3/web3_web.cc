@@ -265,6 +265,12 @@ button.on{background:rgba(140,255,107,.1);border-color:rgba(140,255,107,.35);col
         </div>
         <div class="actions"><button onclick="saveScreenCfg()">保存屏幕设置</button><button class="primary" onclick="saveColors()">保存颜色</button></div>
         <div class="divider"></div>
+        <label>语言 / Language</label>
+        <select id="lang" onchange="setLang(this.value)">
+          <option value="zh">中文</option>
+          <option value="en">English</option>
+        </select>
+        <div class="divider"></div>
         <label>管理页配对码（6 位数字）</label>
         <input id="pin" placeholder="输入新的 6 位配对码" inputmode="numeric" maxlength="6">
         <div class="meta warn">改码后屏幕不再显示配对码；若忘记可从串口日志找回。</div>
@@ -343,9 +349,9 @@ function setFiat(code) {
   post('/api/fiat', {fiat: code}).then(ok => { if (ok) tip('法币单位已更新'); else load(); });
 }
 
+// 已切换为链上预言机，无需 CoinGecko 设置
 function savePriceSource() {
-  post('/api/price_source', {cg_base: el('cgbase').value.trim()})
-    .then(ok => { if (ok) tip('CoinGecko 设置已保存，正在刷新价格'); });
+  tip('已使用链上预言机，无需配置');
 }
 
 function saveScreenCfg() {
@@ -356,6 +362,12 @@ function saveScreenCfg() {
 function saveColors() {
   const mode = document.querySelector('input[name="color_mode"]:checked')?.value || 'cn';
   post('/api/colors', {mode}).then(ok => { if (ok) tip('涨跌颜色已保存，刷新持仓页生效'); });
+}
+
+function setLang(lang) {
+  post('/api/lang', {lang}).then(ok => {
+    if (ok) { tip(lang === 'zh' ? '语言已切换为中文' : 'Language switched to English'); load(); }
+  });
 }
 
 function testTts() {
@@ -438,7 +450,8 @@ async function load() {
       `<option value="${esc(r.name)}">${esc(r.name)}（链 ${r.chain_id}）</option>`).join('') || '<option value="">请先添加 RPC</option>';
 
     el('fiat').value = d.fiat || 'usd';
-    el('cgbase').value = d.cg_base || '';
+    el('lang').value = d.lang || 'zh';
+
     el('scrpg').value = d.screen_page_sec || 5;
     const cmode = (d.up_color === 0xFF6F6A && d.down_color === 0x7CFF8A) ? 'us' : 'cn';
     el(cmode === 'cn' ? 'c_cn' : 'c_us').checked = true;
@@ -506,6 +519,7 @@ bool IsSixDigits(const std::string& pin) {
 
 constexpr const char* kNvsScreenPageKey = "scr_pg";
 constexpr int kDefaultScreenPageSec = 5;
+constexpr const char* kNvsLangKey = "lang";
 constexpr const char* kNvsUpColorKey = "col_up";
 constexpr const char* kNvsDownColorKey = "col_dn";
 constexpr uint32_t kDefaultUpColor = 0x7CFF8A;
@@ -532,6 +546,61 @@ int LoadScreenPageSec() {
         return kDefaultScreenPageSec;
     }
     return sec;
+}
+
+std::string LoadLang() {
+    nvs_handle_t handle;
+    if (nvs_open(kNvsNamespace, NVS_READONLY, &handle) != ESP_OK) {
+        return "zh";
+    }
+    char buf[8] = {0};
+    size_t len = sizeof(buf);
+    std::string lang = "zh";
+    if (nvs_get_str(handle, kNvsLangKey, buf, &len) == ESP_OK && buf[0] != '\0') {
+        lang = buf;
+    }
+    nvs_close(handle);
+    return lang;
+}
+
+// 内部缓存用于 LangCode()
+static std::string g_lang_cache;
+static bool g_lang_loaded = false;
+
+const char* LangCode() {
+    if (!g_lang_loaded) {
+        g_lang_cache = LoadLang();
+        g_lang_loaded = true;
+    }
+    return g_lang_cache.c_str();
+}
+
+// Forward declaration
+bool SaveLang(const std::string& lang);
+
+bool SetLang(const std::string& lang, std::string& err) {
+    if (lang != "zh" && lang != "en") {
+        err = "语言必须是 zh 或 en";
+        return false;
+    }
+    if (SaveLang(lang)) {
+        g_lang_cache = lang;
+        g_lang_loaded = true;
+        return true;
+    }
+    err = "保存失败";
+    return false;
+}
+
+bool SaveLang(const std::string& lang) {
+    nvs_handle_t handle;
+    if (nvs_open(kNvsNamespace, NVS_READWRITE, &handle) != ESP_OK) {
+        return false;
+    }
+    esp_err_t err = nvs_set_str(handle, kNvsLangKey, lang.c_str());
+    if (err == ESP_OK) err = nvs_commit(handle);
+    nvs_close(handle);
+    return err == ESP_OK;
 }
 
 bool BuildAuth(const std::string& pin) {
@@ -672,13 +741,15 @@ esp_err_t HandleState(httpd_req_t* req) {
         if (c == '\\' || c == '"') cg_esc.push_back('\\');
         cg_esc.push_back(c);
     }
+    std::string lang = LoadLang();
     std::string json = "{\"wallets\":" + web3::WalletsJson() + ",\"news\":" + web3::NewsJson() +
                        ",\"fiat\":\"" + web3::FiatCode() + "\",\"fiat_symbol\":\"" +
                        web3::FiatSymbol() + "\",\"pin_custom\":" +
                        (web3::PinIsCustom() ? "true" : "false") + ",\"evm\":" +
                        web3::EvmConfigJson() + ",\"news_cfg\":" + news_cfg +
                        ",\"price_source\":\"" + web3::PriceSource() + "\",\"cg_base\":\"" + cg_esc + "\"" +
-                       ",\"screen_page_sec\":" + std::to_string(web3::ScreenPageSec());
+                       ",\"screen_page_sec\":" + std::to_string(web3::ScreenPageSec()) +
+                       ",\"lang\":\"" + lang + "\"";
     char colors[64];
     snprintf(colors, sizeof(colors), ",\"up_color\":\"#%06lX\",\"down_color\":\"#%06lX\"}",
              (unsigned long)web3::UpColor(), (unsigned long)web3::DownColor());
@@ -810,6 +881,28 @@ esp_err_t HandleScreenCfg(httpd_req_t* req) {
     cJSON_Delete(root);
     std::string error;
     return SendOk(req, web3::SetScreenPageSec(page_sec, error), error);
+}
+
+esp_err_t HandleLang(httpd_req_t* req) {
+    if (!Authorized(req)) {
+        return Deny(req);
+    }
+    std::string body;
+    if (!ReadBody(req, body)) {
+        return SendOk(req, false, "请求体无效");
+    }
+    cJSON* root = cJSON_Parse(body.c_str());
+    if (root == nullptr) {
+        return SendOk(req, false, "请求体无效");
+    }
+    cJSON* lang_item = cJSON_GetObjectItem(root, "lang");
+    std::string lang = cJSON_IsString(lang_item) ? lang_item->valuestring : "zh";
+    cJSON_Delete(root);
+    if (lang != "zh" && lang != "en") lang = "zh";
+    if (::SaveLang(lang)) {  // Use global namespace (anonymous namespace functions)
+        return SendOk(req, true, "");
+    }
+    return SendOk(req, false, "保存失败");
 }
 
 esp_err_t HandleColors(httpd_req_t* req) {
@@ -1007,6 +1100,7 @@ esp_err_t HandleFiat(httpd_req_t* req);
 esp_err_t HandlePriceSource(httpd_req_t* req);
 esp_err_t HandleScreenCfg(httpd_req_t* req);
 esp_err_t HandleColors(httpd_req_t* req);
+esp_err_t HandleLang(httpd_req_t* req);
 esp_err_t HandleTtsTest(httpd_req_t* req);
 esp_err_t HandleRpcAdd(httpd_req_t* req);
 esp_err_t HandleRpcDelete(httpd_req_t* req);
@@ -1034,6 +1128,7 @@ esp_err_t HandleIconDelete(httpd_req_t* req);
         {"/api/price_source", HTTP_POST, HandlePriceSource},
         {"/api/screen_cfg", HTTP_POST, HandleScreenCfg},
         {"/api/colors", HTTP_POST, HandleColors},
+        {"/api/lang", HTTP_POST, HandleLang},
         {"/api/tts_test", HTTP_POST, HandleTtsTest},
         {"/api/rpc", HTTP_POST, HandleRpcAdd},
         {"/api/rpc/delete", HTTP_POST, HandleRpcDelete},
@@ -1246,6 +1341,25 @@ bool SetScreenPageSec(int sec, std::string& err) {
         return false;
     }
     return true;
+}
+
+const char* LangCode() {
+    static std::string lang = LoadLang();
+    return lang.c_str();
+}
+
+bool SetLang(const std::string& lang, std::string& err) {
+    if (lang != "zh" && lang != "en") {
+        err = "语言必须是 zh 或 en";
+        return false;
+    }
+    if (::SaveLang(lang)) {
+        g_lang_cache = lang;
+        g_lang_loaded = true;
+        return true;
+    }
+    err = "保存失败";
+    return false;
 }
 
 uint32_t UpColor() { return LoadColor(kNvsUpColorKey, kDefaultUpColor); }

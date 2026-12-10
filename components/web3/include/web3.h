@@ -40,6 +40,10 @@ bool Has24hHistory(const std::string& coin);
 // 法币：usd / cny / eur
 const char* FiatCode();
 const char* FiatSymbol();
+
+// 语言：zh / en
+const char* LangCode();
+bool SetLang(const std::string& lang, std::string& err);
 bool SetFiat(const std::string& code, std::string& err);
 
 // 行情仅使用 CoinGecko；cg_base 为空使用官方 CoinGecko
