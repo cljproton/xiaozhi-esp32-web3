@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -55,6 +56,15 @@ const FeedPreset kFeeds[] = {
     {"solana", "SOL", "0x4ffC43a60e009B551865A93d232E33Fce9f01507", 8},
     {"tether", "USDT", "0x3E7d1eAB13ad0104d2750B8863b489D65364e32D", 8},
     {"usd-coin", "USDC", "0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6", 8},
+    // 其它链的预置代币复用以太坊主网同名资产的价格（同一资产跨链同价）
+    {"dai", "DAI", "0xAed0c38402a5d19df6E4c03F4E2DceD6e29c1ee9", 8},
+    {"weth", "WETH", "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419", 8},
+    {"chainlink", "LINK", "0x2c1d072e956AFFC0D435Cb7AC38EF18d24d9127c", 8},
+    {"uniswap", "UNI", "0x553303d460EE0afB37EdFf9bE42922D8FF63220e", 8},
+    {"aave", "AAVE", "0x547a514d5e3769680Ce22B2361c10Ea13619e8a9", 8},
+    {"arbitrum", "ARB", "0x31697852a68433DbCc2Ff612c516d69E3D9bd08F", 8},
+    {"matic-network", "MATIC", "0x7bAC85A8a13A4BcD8abb3eB7d6b4d632c5a57676", 8},
+    {"staked-ether", "STETH", "0xCfE54B5cD566aB89272946F602D76Ea879CAb4a8", 8},
 };
 
 // 备用 Ethereum RPC（公开免 key）；按顺序尝试
@@ -203,6 +213,40 @@ bool QueryFeedRegistry(const std::string& token_addr, std::string& feed_addr) {
     return true;
 }
 
+// Registry 已停更，这些常见代币的官方 feed 需要内置
+struct TokenFeed {
+    const char* token;
+    const char* feed;
+    uint8_t decimals;
+};
+
+const TokenFeed kTokenFeeds[] = {
+    {"0xae7ab96520de3a18e5e111b5eaab095312d7fe84", "0xCfE54B5cD566aB89272946F602D76Ea879CAb4a8", 8},  // stETH
+    {"0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0", "0x164b276057258d81941e97B0a900D4C7B358bCe0", 8},  // wstETH
+    {"0x514910771af9ca656af840dff83e8264ecf986ca", "0x2c1d072e956AFFC0D435Cb7AC38EF18d24d9127c", 8},  // LINK
+    {"0x1f9840a85d5af5bf1d1762f925bdaddc4201f984", "0x553303d460EE0afB37EdFf9bE42922D8FF63220e", 8},  // UNI
+    {"0x7fc66500c84a76ad7e9c93437bfc5ac33e2ddae9", "0x547a514d5e3769680Ce22B2361c61015B770fB2A", 8},  // AAVE
+    {"0x6b175474e89094c44da98b954eedeac495271d0f", "0xAed0c38402a5d19df6E4c03F4E2DceD6e29c1ee9", 8},  // DAI
+    {"0x4c9edd5852cd905f086c759e8383e09bff1e68b3", "0xa569d910839Ae8865Da8F8e70FfFb0cBA869F961", 8},  // USDe
+    {"0xd533a949740bb3306d119cc777fa900ba034cd52", "0xCd627aA160A6fA45Eb793D19Ef54f5062F20f33f", 8},  // CRV
+    {"0x9f8f72aa9304c8b593d555f12ef6589cc3a579a2", "0xec1D1B3b0443256cc3860e24a46F108e699484Aa", 8},  // MKR
+    {"0xc18360217d8f7ab5e7c516566761ea12ce7f9d72", "0x5C00128d4d1c2F4f652C267d7bcdD7aC99C16E16", 8},  // ENS
+    {"0x7d1afa7b718fb893db30a3abc0cfc608aacfebb0", "0x7bAC85A8a13A4BcD8abb3eB7d6b4d632c5a57676", 8},  // MATIC
+};
+
+std::string LowerHex(std::string s) {
+    for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+const TokenFeed* FindTokenFeed(const std::string& token) {
+    std::string t = LowerHex(token);
+    for (const auto& f : kTokenFeeds) {
+        if (t == f.token) return &f;
+    }
+    return nullptr;
+}
+
 struct FeedInfo {
     std::string feed_addr;
     uint8_t decimals = 8;
@@ -212,8 +256,10 @@ struct FeedInfo {
 FeedInfo GetFeedInfo(const std::string& coin) {
     const FeedPreset* preset = FindFeed(coin);
     if (preset != nullptr) return {preset->feed, preset->decimals, true};
-    // 自定义代币以合约地址作为价格 ID：自动去 Registry 查 feed，无需手工维护
+    // 自定义代币以合约地址作为价格 ID：先查内置表，再查 Chainlink Registry
     if (IsContractAddress(coin)) {
+        const TokenFeed* tf = FindTokenFeed(coin);
+        if (tf != nullptr) return {tf->feed, tf->decimals, true};
         std::string feed;
         if (QueryFeedRegistry(coin, feed)) return {feed, 8, true};
     }
@@ -335,11 +381,213 @@ void BackfillHistory(const std::string& coin, const std::string& feed, const Rou
     ESP_LOGI(kTag, "backfill %s: %d samples (24h round %s)", coin.c_str(), inserted, r24 > 0 ? "ok" : "missing");
 }
 
+// ===== 无 Chainlink feed 的代币：链上兜底报价 =====
+// 只走用户配置的 RPC，不依赖境外 HTTP 行情接口（CoinGecko/DexScreener 在国内不可达）
+
+// Uniswap V3（Ethereum 主网）
+constexpr const char* kUniFactory = "0x1F98431c8aD98523631AE4a59f267346ea31F984";
+constexpr const char* kWeth = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2";
+constexpr const char* kGetPoolSelector = "0x1698ee82";    // getPool(address,address,uint24)
+constexpr const char* kSlot0Selector = "0x3850c7bd";      // slot0()
+constexpr const char* kLiquiditySelector = "0x1a686502";  // liquidity()
+constexpr const char* kToken0Selector = "0x0dfe1681";     // token0()
+constexpr const char* kDecimalsSelector = "0x313ce567";   // decimals()
+constexpr const char* kObserveSelector = "0x883bdbfd";    // observe(uint32[])
+const char* const kPoolFeeWords[] = {"000064", "0001f4", "000bb8", "002710"};  // 0.01/0.05/0.3/1%
+
+std::string PadWord(const std::string& v) {
+    std::string h = v;
+    if (h.size() > 2 && h[0] == '0' && (h[1] == 'x' || h[1] == 'X')) h = h.substr(2);
+    while (h.size() < 64) h = "0" + h;
+    return h;
+}
+
+std::string PadInt(unsigned long long v) {
+    char buf[24];
+    snprintf(buf, sizeof(buf), "%016llx", v);
+    return std::string(48, '0') + buf;
+}
+
+bool WordToDouble(const std::string& hex, int word, double& v) {
+    if (!IsHex(hex)) return false;
+    std::string h = hex.substr(2);
+    if (h.size() < static_cast<size_t>((word + 1) * 64)) return false;
+    std::string w = h.substr(word * 64, 64);
+    double acc = 0;
+    for (int i = 0; i < 4; i++) {
+        unsigned long long part = strtoull(w.substr(i * 16, 16).c_str(), nullptr, 16);
+        acc = acc * 18446744073709551616.0 + static_cast<double>(part);
+    }
+    v = acc;
+    return true;
+}
+
+double Pow10(int n) {
+    double v = 1.0;
+    for (int i = 0; i < (n < 0 ? -n : n); i++) v *= 10.0;
+    return n < 0 ? 1.0 / v : v;
+}
+
+// 找与 WETH 配对、流动性最大的池子并缓存到 NVS
+bool EnsurePool(const std::string& token, std::string& pool) {
+    std::string addr = LowerHex(token);
+    std::string key = std::string("pl_") + addr.substr(addr.size() - 12);  // NVS key 上限 15 字节
+    std::string cached = web3::NvsGet(key.c_str(), 64);
+    if (cached.size() == 42 && IsHex(cached)) {
+        pool = cached;
+        return true;
+    }
+
+    double best = 0;
+    for (const char* fee : kPoolFeeWords) {
+        std::string hex;
+        if (!EthCallFirstRpc(kUniFactory, std::string(kGetPoolSelector) + PadWord(addr) + PadWord(kWeth) + PadWord(fee), hex)) {
+            continue;
+        }
+        if (hex.size() < 42) continue;
+        std::string candidate = "0x" + hex.substr(hex.size() - 40);
+        if (candidate == "0x0000000000000000000000000000000000000000") continue;
+        std::string lq;
+        double liq = 0;
+        if (!EthCallFirstRpc(candidate, kLiquiditySelector, lq) || !WordToDouble(lq, 0, liq)) continue;
+        if (liq > best) {
+            best = liq;
+            pool = candidate;
+        }
+    }
+    if (pool.empty()) return false;
+    web3::NvsSet(key.c_str(), pool);
+    ESP_LOGI(kTag, "uniswap pool %s -> %s", addr.c_str(), pool.c_str());
+    return true;
+}
+
+// 池子现货价换算成「WETH / 本币」
+bool PoolWethPrice(const std::string& pool, const std::string& token, double& weth_per_token) {
+    std::string hex;
+    if (!EthCallFirstRpc(pool, kSlot0Selector, hex)) return false;
+    double sqrt_price = 0;
+    if (!WordToDouble(hex, 0, sqrt_price) || sqrt_price <= 0) return false;
+
+    std::string t0;
+    if (!EthCallFirstRpc(pool, kToken0Selector, t0) || t0.size() < 42) return false;
+    std::string t = LowerHex(token);
+    bool is_token0 = LowerHex("0x" + t0.substr(t0.size() - 40)) == t;
+
+    int token_dec = 18;
+    std::string dec;
+    int64_t d = 0;
+    if (EthCallFirstRpc(token, kDecimalsSelector, dec) && ParseI64Hex(dec, d) && d >= 0 && d <= 36) {
+        token_dec = static_cast<int>(d);
+    }
+
+    const double q96 = 79228162514264337593543950336.0;  // 2^96
+    double ratio = sqrt_price / q96;
+    double raw = ratio * ratio;  // token1(最小单位) / token0(最小单位)
+
+    // raw = token1_raw/token0_raw；本币精度 18 位时才等于人类单位比价
+    if (is_token0) {
+        weth_per_token = raw * Pow10(token_dec - 18);
+    } else {
+        double token_per_weth = raw * Pow10(18 - token_dec);
+        if (token_per_weth <= 0) return false;
+        weth_per_token = 1.0 / token_per_weth;
+    }
+    return weth_per_token > 0;
+}
+
+// 池子 tick 累积值 -> TWAP 曲线（一次 eth_call）
+bool DexHistory(const std::string& token, const std::string& pool, double eth_usd) {
+    // 池子的 observation 卡片覆盖不到 7 天时 observe(604800) 会 revert，逐级缩短窗口
+    static const uint32_t kSpans[] = {604800, 86400, 21600};
+    const int n_points = 8;
+    uint32_t secs[n_points] = {};
+    std::string hex;
+    bool got = false;
+    for (uint32_t span : kSpans) {
+        for (int i = 0; i < n_points; i++) {
+            secs[i] = static_cast<uint32_t>(static_cast<uint64_t>(span) * (n_points - 1 - i) / (n_points - 1));
+        }
+        std::string data = std::string(kObserveSelector) + PadInt(0x20) + PadInt(n_points);
+        for (int i = 0; i < n_points; i++) data += PadInt(secs[i]);
+        if (EthCallFirstRpc(pool, data, hex) && IsHex(hex)) {
+            got = true;
+            break;
+        }
+    }
+    if (!got) return false;
+
+    std::string h = hex.substr(2);
+    if (h.size() < 128) return false;
+    size_t off = strtoul(h.substr(0, 64).c_str(), nullptr, 16) * 2;
+    if (off + 64 > h.size()) return false;
+    size_t cnt = strtoul(h.substr(off, 64).c_str(), nullptr, 16);
+    if (cnt < 2 || cnt > 16 || off + 64 + cnt * 64 > h.size()) return false;
+
+    std::vector<int64_t> cums;
+    for (size_t i = 0; i < cnt; i++) {
+        std::string w = h.substr(off + 64 + i * 64, 64);
+        unsigned long long low = strtoull(w.substr(48, 16).c_str(), nullptr, 16);
+        cums.push_back(static_cast<int64_t>(low << 8) >> 8);  // int56
+    }
+
+    std::string t0;
+    if (!EthCallFirstRpc(pool, kToken0Selector, t0) || t0.size() < 42) return false;
+    bool is_token0 = LowerHex("0x" + t0.substr(t0.size() - 40)) == LowerHex(token);
+    int token_dec = 18;
+    std::string dec;
+    int64_t d = 0;
+    if (EthCallFirstRpc(token, kDecimalsSelector, dec) && ParseI64Hex(dec, d) && d >= 0 && d <= 36) {
+        token_dec = static_cast<int>(d);
+    }
+
+    uint32_t now_sec = static_cast<uint32_t>(time(nullptr));
+    int inserted = 0;
+    for (size_t i = 0; i + 1 < cums.size(); i++) {
+        int64_t dt = static_cast<int64_t>(secs[i]) - static_cast<int64_t>(secs[i + 1]);
+        if (dt <= 0) continue;
+        double tick = static_cast<double>(cums[i + 1] - cums[i]) / static_cast<double>(dt);
+        if (tick < -887272.0 || tick > 887272.0) continue;
+        double raw = exp(tick * 0.00009999500033330834);  // ln(1.0001)
+        double weth_per_token = is_token0 ? raw * Pow10(token_dec - 18) : 0;
+        if (!is_token0) {
+            double token_per_weth = raw * Pow10(18 - token_dec);
+            if (token_per_weth <= 0) continue;
+            weth_per_token = 1.0 / token_per_weth;
+        }
+        if (weth_per_token <= 0) continue;
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            RecordSampleAt(token, now_sec - secs[i + 1], weth_per_token * eth_usd);
+        }
+        inserted++;
+    }
+    ESP_LOGI(kTag, "dex history %s: %d samples", token.c_str(), inserted);
+    return inserted > 0;
+}
+
+bool DexPriceUsd(const std::string& token, double& price_usd) {
+    std::string pool;
+    if (!EnsurePool(token, pool)) return false;
+    double weth_per_token = 0;
+    if (!PoolWethPrice(pool, token, weth_per_token)) return false;
+
+    FeedInfo eth = GetFeedInfo("ethereum");
+    if (!eth.valid) return false;
+    RoundData eth_rd;
+    if (!ReadLatestRound(eth.feed_addr, eth_rd)) return false;
+    double eth_usd = static_cast<double>(eth_rd.answer) / 1e8;
+    if (eth_usd <= 0) return false;
+
+    price_usd = weth_per_token * eth_usd;
+    return price_usd > 0;
+}
+
 // 每个币种每次启动最多回填一次；已有 24h 数据则跳过
 void MaybeBackfill(const std::string& coin) {
     static std::set<std::string> done;
     if (done.count(coin) != 0) return;
     done.insert(coin);
+    bool has_24h = false;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         uint32_t now_sec = static_cast<uint32_t>(time(nullptr));
@@ -347,20 +595,37 @@ void MaybeBackfill(const std::string& coin) {
         auto it = g_history.find(coin);
         if (it != g_history.end()) {
             for (const auto& s : it->second) {
-                if (s.ts <= now_sec - 24 * 3600 && s.cents > 0) return;
+                if (s.ts <= now_sec - 24 * 3600 && s.cents > 0) { has_24h = true; break; }
             }
         }
     }
+    if (has_24h) return;
+
     FeedInfo fi = GetFeedInfo(coin);
-    if (!fi.valid) return;
-    RoundData rd;
-    if (!ReadLatestRound(fi.feed_addr, rd)) return;
-    BackfillHistory(coin, fi.feed_addr, rd);
+    if (fi.valid) {
+        RoundData rd;
+        if (!ReadLatestRound(fi.feed_addr, rd)) return;
+        BackfillHistory(coin, fi.feed_addr, rd);
+        return;
+    }
+    if (!IsContractAddress(coin)) return;
+
+    // 无 Chainlink feed：用 Uniswap V3 池子的 TWAP 曲线
+    std::string pool;
+    if (!EnsurePool(coin, pool)) return;
+    FeedInfo eth = GetFeedInfo("ethereum");
+    RoundData eth_rd;
+    if (!eth.valid || !ReadLatestRound(eth.feed_addr, eth_rd)) return;
+    DexHistory(coin, pool, static_cast<double>(eth_rd.answer) / 1e8);
 }
 
 bool ReadOraclePriceUsd(const std::string& coin, double& price_usd) {
     FeedInfo fi = GetFeedInfo(coin);
-    if (!fi.valid) return false;
+    if (!fi.valid) {
+        bool addr = IsContractAddress(coin);
+        ESP_LOGW(kTag, "no feed for %s (contract=%d)", coin.c_str(), (int)addr);
+        return addr ? DexPriceUsd(coin, price_usd) : false;
+    }
     RoundData rd;
     if (!ReadLatestRound(fi.feed_addr, rd)) return false;
 
@@ -673,9 +938,13 @@ bool RefreshPrices() {
     std::map<std::string, Quote> fresh;
     bool any = false;
     for (const auto& id : ids) {
+        ESP_LOGI(kTag, "refresh %s", id.c_str());
         MaybeBackfill(id); // 首启用链上历史 round 回填，避免涨跌幅/走势为空
         double usd = 0;
-        if (!ReadOraclePriceUsd(id, usd)) continue;
+        if (!ReadOraclePriceUsd(id, usd)) {
+            ESP_LOGW(kTag, "no price for %s", id.c_str());
+            continue;
+        }
         double p = (fiat == "usd") ? usd : UsdToFiat(usd, fiat);
         if (p <= 0 && fiat != "usd") continue;
         if (p <= 0) continue;
@@ -686,13 +955,12 @@ bool RefreshPrices() {
             std::lock_guard<std::mutex> lock(g_mutex);
             RecordSample(id, usd); // 历史统一按 USD 存
             q.change = Calc24hChange(id, usd);
-            q.has_change = (q.change != 0.0); // 可能真是0，但也接受
             // 更准确：看是否有24h前样本
             auto it = g_history.find(id);
+            q.has_change = false;
             if (it != g_history.end()) {
                 uint32_t now_sec = static_cast<uint32_t>(time(nullptr));
                 uint32_t target = now_sec - 24 * 3600;
-                q.has_change = false;
                 for (const auto& s : it->second) {
                     if (s.ts <= target && s.cents > 0) { q.has_change = true; break; }
                 }
@@ -700,7 +968,7 @@ bool RefreshPrices() {
         }
         fresh[id] = q;
         any = true;
-        ESP_LOGI(kTag, "oracle %s = %.4f USD (fiat=%.4f chg=%.2f%%)", id.c_str(), usd, p, q.change);
+        ESP_LOGI(kTag, "oracle %s = %.6f USD (fiat=%.6f chg=%.2f%%)", id.c_str(), usd, p, q.change);
     }
 
     if (!any) {

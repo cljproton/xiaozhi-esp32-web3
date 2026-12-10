@@ -19,9 +19,9 @@ constexpr const char* kTag = "web3_evm";
 constexpr const char* kRpcKey = "rpcs";
 constexpr const char* kTokenKey = "tokens";
 constexpr const char* kBcacheKey = "evm_bal_cache";
-constexpr size_t kMaxBlob = 4096;
+constexpr size_t kMaxBlob = 8192;
 constexpr size_t kMaxRpcs = 8;
-constexpr size_t kMaxTokens = 24;
+constexpr size_t kMaxTokens = 32;
 constexpr size_t kMaxWalletsPerBatch = 16;
 constexpr int kMaxCalls = 120;
 
@@ -55,15 +55,39 @@ struct TokenPreset {
 const TokenPreset kTokenPresets[] = {
     {1, "0xdAC17F958D2ee523a2206206994597C13D831ec7", "USDT", "tether", 6},
     {1, "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", "USDC", "usd-coin", 6},
+    {1, "0x6B175474E89094C44Da98b954EedeAC495271d0F", "DAI", "dai", 18},
+    {1, "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", "WETH", "weth", 18},
+    {1, "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599", "WBTC", "0x2260fac5e5542a773aa44fbcfeDf7C193bc2C599", 8},
+    {1, "0x514910771AF9Ca656af840dff83E8264EcF986CA", "LINK", "chainlink", 18},
+    {1, "0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984", "UNI", "uniswap", 18},
+    {1, "0x7Fc66500c84A76Ad7e9c93437bFc5Ac33E2DDaE9", "AAVE", "aave", 18},
+    {1, "0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84", "STETH", "staked-ether", 18},
     {56, "0x55d398326f99059fF775485246999027B3197955", "USDT", "tether", 18},
     {56, "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d", "USDC", "usd-coin", 18},
+    {56, "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c", "WBNB", "binancecoin", 18},
+    {56, "0x7130d2A12B9BCbFAe4f2634d864A1Ee1Ce3Ead9c", "BTCB", "bitcoin", 18},
+    {56, "0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82", "CAKE", "0x152649ea73beab28c5b49b26eb48f7ead6d4c898", 18},
     {137, "0xc2132D05D31c914a87C6611C10748AEb04B58e8F", "USDT", "tether", 6},
     {137, "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", "USDC", "usd-coin", 6},
+    {137, "0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619", "WETH", "weth", 18},
+    {137, "0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270", "WPOL", "matic-network", 18},
+    {137, "0x8f3Cf7ad23Cd3CaDbD9735AFf958023239c6A063", "DAI", "dai", 18},
+    {137, "0x53E0bca35eC356BD5ddDFebbD1Fc0fD03FaBad39", "LINK", "chainlink", 18},
     {8453, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "USDC", "usd-coin", 6},
+    {8453, "0x4200000000000000000000000000000000000006", "WETH", "weth", 18},
+    {8453, "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb", "DAI", "dai", 18},
+    {8453, "0x2Ae3F1Ec7F1F5012CFEab0185bfc7aa3cf0DEc22", "CBETH", "0xbe9895146f7af43049ca1c1ae358b0541ea49704", 18},
     {42161, "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9", "USDT", "tether", 6},
     {42161, "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", "USDC", "usd-coin", 6},
+    {42161, "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1", "WETH", "weth", 18},
+    {42161, "0x912CE59144191C1204E64559FE8253a0e49E6548", "ARB", "arbitrum", 18},
+    {42161, "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1", "DAI", "dai", 18},
+    {42161, "0xf97f4df75117a78c1A5a0DBb814Af92458539FB4", "LINK", "chainlink", 18},
     {10, "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58", "USDT", "tether", 6},
     {10, "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85", "USDC", "usd-coin", 6},
+    {10, "0x4200000000000000000000000000000000000006", "WETH", "weth", 18},
+    {10, "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1", "DAI", "dai", 18},
+    {10, "0x350a791Bfc2C21F9Ed5d10980Dad2e2638ffa7f6", "LINK", "chainlink", 18},
 };
 
 struct ChainMeta {

@@ -492,13 +492,16 @@ void RenderAddressPage(int page) {
     }
 }
 
-void SetBigCoinIcon(const std::string& symbol, bool visible) {
+void SetBigCoinIcon(const std::string& symbol, const std::string& coin_id, bool visible) {
     if (!visible || symbol.empty()) {
         HideObj(g_ui.coin_icon);
         return;
     }
     std::string sym = symbol;
     for (auto& c : sym) c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
+    // 自定义代币符号可能带前缀（如 "TOEN STETH"），徽标取最后一个词
+    size_t sp = sym.find_last_of(' ');
+    if (sp != std::string::npos && sp + 1 < sym.size()) sym = sym.substr(sp + 1);
     uint32_t bg = 0x8A9690;
     const char* letter = sym.c_str();
     if (sym == "BTC") { bg = 0xF7931A; letter = "B"; }
@@ -515,7 +518,7 @@ void SetBigCoinIcon(const std::string& symbol, bool visible) {
     lv_obj_set_style_bg_color(g_ui.coin_icon, lv_color_hex(bg), 0);
     lv_label_set_text(g_ui.coin_icon_label, letter);
 
-    const char* icon_path = web3_logo::GetIconPath(sym.c_str());
+    const char* icon_path = web3_logo::GetIconPath(sym.c_str(), coin_id.c_str());
     if (icon_path != nullptr) {
         lv_image_header_t hdr;
         if (lv_image_decoder_get_info(icon_path, &hdr) != LV_RESULT_OK) {
@@ -595,7 +598,7 @@ void RenderAssetsCard(const WalletCard& card, int wallet_index, int wallet_count
     }
     const auto& coin = card.coins[idx];
 
-    SetBigCoinIcon(coin.symbol, true);
+    SetBigCoinIcon(coin.symbol, coin.coin_id, true);
     SetText(g_ui.coin_symbol, coin.symbol.empty() ? "未知币种" : coin.symbol);
     SetText(g_ui.coin_chain, coin.chain);
     SetText(g_ui.coin_amount, coin.amount);
