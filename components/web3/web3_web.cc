@@ -206,7 +206,11 @@ button.on{background:rgba(140,255,107,.1);border-color:rgba(140,255,107,.35);col
           <div><label>符号（可留空）</label><input id="tsym" placeholder="USDC"></div>
           <div><label>精度（可留空）</label><input id="tdec" placeholder="18" inputmode="numeric"></div>
         </div>
-        <div class="actions"><button onclick="addToken()">添加代币</button></div>
+        <div class="divider"></div>
+        <div class="meta">上传代币图标（PNG，≤50KB，自动按 key=小写符号存储）</div>
+        <label>图标 Key（小写符号，如 usdc）</label><input id="ikey" placeholder="usdc">
+        <label>Base64 PNG 数据</label><textarea id="ib64" placeholder="粘贴 base64 编码的 PNG..." rows="4" style="font-family:var(--mono);font-size:11px;resize:vertical"></textarea>
+        <div class="actions"><button onclick="addToken()">添加代币</button><button class="ghost" onclick="uploadIcon()">上传图标</button><button class="danger" onclick="deleteIcon()">删除图标</button></div>
       </div>
     </div>
 
@@ -314,6 +318,24 @@ function addToken() {
   post('/api/token', {rpc: el('trpc').value, addr: el('taddr').value.trim(),
     symbol: el('tsym').value.trim(), decimals: el('tdec').value.trim()}).then(ok => {
     if (ok) { el('taddr').value=''; el('tsym').value=''; el('tdec').value=''; tip('代币已添加'); }
+  });
+}
+
+function uploadIcon() {
+  const key = el('ikey').value.trim().toLowerCase();
+  const b64 = el('ib64').value.trim();
+  if (!key || !b64) { fail('key 和 base64 数据都要填'); return; }
+  post('/api/icon/upload', {key, data: b64}).then(ok => {
+    if (ok) { el('ib64').value=''; tip('图标已上传'); }
+  });
+}
+
+function deleteIcon() {
+  const key = el('ikey').value.trim().toLowerCase();
+  if (!key) { fail('请填 key'); return; }
+  if (!confirm('删除图标 ' + key + '？')) return;
+  post('/api/icon/delete', {key}).then(ok => {
+    if (ok) tip('图标已删除');
   });
 }
 
@@ -973,6 +995,29 @@ bool StartWebServer() {
         return false;
     }
 
+// Forward declarations for all HTTP handlers
+esp_err_t HandleRoot(httpd_req_t* req);
+esp_err_t HandleLogin(httpd_req_t* req);
+esp_err_t HandleState(httpd_req_t* req);
+esp_err_t HandleAdd(httpd_req_t* req);
+esp_err_t HandleDelete(httpd_req_t* req);
+esp_err_t HandleRefresh(httpd_req_t* req);
+esp_err_t HandlePin(httpd_req_t* req);
+esp_err_t HandleFiat(httpd_req_t* req);
+esp_err_t HandlePriceSource(httpd_req_t* req);
+esp_err_t HandleScreenCfg(httpd_req_t* req);
+esp_err_t HandleColors(httpd_req_t* req);
+esp_err_t HandleTtsTest(httpd_req_t* req);
+esp_err_t HandleRpcAdd(httpd_req_t* req);
+esp_err_t HandleRpcDelete(httpd_req_t* req);
+esp_err_t HandleRpcToggle(httpd_req_t* req);
+esp_err_t HandleTokenPreset(httpd_req_t* req);
+esp_err_t HandleTokenAdd(httpd_req_t* req);
+esp_err_t HandleTokenDelete(httpd_req_t* req);
+esp_err_t HandleNewsCfg(httpd_req_t* req);
+esp_err_t HandleIconUpload(httpd_req_t* req);
+esp_err_t HandleIconDelete(httpd_req_t* req);
+
     const struct {
         const char* uri;
         httpd_method_t method;
@@ -997,6 +1042,8 @@ bool StartWebServer() {
         {"/api/token/preset", HTTP_POST, HandleTokenPreset},
         {"/api/token/delete", HTTP_POST, HandleTokenDelete},
         {"/api/news_cfg", HTTP_POST, HandleNewsCfg},
+        {"/api/icon/upload", HTTP_POST, HandleIconUpload},
+        {"/api/icon/delete", HTTP_POST, HandleIconDelete},
     };
     for (const auto& route : routes) {
         httpd_uri_t uri = {};
@@ -1009,6 +1056,91 @@ bool StartWebServer() {
 }
 
 // 板级构造函数里 lwIP 可能还没起来，httpd_start 会失败；配网可能要几分钟，所以一直重试
+// ===== Icon Upload Handlers =====
+
+// icon key -> base64 PNG (max 50KB)
+esp_err_t HandleIconUpload(httpd_req_t* req) {
+    if (!Authorized(req)) {
+        return Deny(req);
+    }
+    if (req->content_len <= 0 || req->content_len > 60 * 1024) {
+        return SendOk(req, false, "文件过大（限制 50KB）或为空");
+    }
+    std::string body;
+    if (!ReadBody(req, body)) {
+        return SendOk(req, false, "读取请求体失败");
+    }
+    cJSON* root = cJSON_Parse(body.c_str());
+    if (!root) {
+        return SendOk(req, false, "JSON 解析失败");
+    }
+    cJSON* key_item = cJSON_GetObjectItem(root, "key");
+    cJSON* b64_item = cJSON_GetObjectItem(root, "data");
+    std::string key = cJSON_IsString(key_item) ? key_item->valuestring : "";
+    std::string b64 = cJSON_IsString(b64_item) ? b64_item->valuestring : "";
+    cJSON_Delete(root);
+    if (key.empty() || b64.empty()) {
+        return SendOk(req, false, "key 和 data 不能为空");
+    }
+    // Validate key format: lowercase alnum only
+    for (char c : key) {
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) {
+            return SendOk(req, false, "key 只能包含小写字母和数字");
+        }
+    }
+    // Base64 decode
+    size_t out_len = 0;
+    std::vector<unsigned char> decoded((b64.size() * 3) / 4 + 4);
+    if (mbedtls_base64_decode(decoded.data(), decoded.size(), &out_len,
+                              reinterpret_cast<const unsigned char*>(b64.data()), b64.size()) != 0) {
+        return SendOk(req, false, "Base64 解码失败");
+    }
+    if (out_len > 50 * 1024 || out_len < 100) {
+        return SendOk(req, false, "图片大小必须在 100B ~ 50KB");
+    }
+    decoded.resize(out_len);
+    // Write to LittleFS
+    std::string path = "/icons/icon/" + key + ".png";
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f) {
+        return SendOk(req, false, "写入文件失败");
+    }
+    size_t written = fwrite(decoded.data(), 1, out_len, f);
+    fclose(f);
+    if (written != out_len) {
+        unlink(path.c_str());
+        return SendOk(req, false, "写入不完整");
+    }
+    ESP_LOGI(kTag, "icon uploaded: %s (%zu bytes)", key.c_str(), out_len);
+    return SendOk(req, true, "");
+}
+
+esp_err_t HandleIconDelete(httpd_req_t* req) {
+    if (!Authorized(req)) {
+        return Deny(req);
+    }
+    std::string body;
+    if (!ReadBody(req, body)) {
+        return SendOk(req, false, "请求体无效");
+    }
+    cJSON* root = cJSON_Parse(body.c_str());
+    if (!root) {
+        return SendOk(req, false, "JSON 解析失败");
+    }
+    cJSON* key_item = cJSON_GetObjectItem(root, "key");
+    std::string key = cJSON_IsString(key_item) ? key_item->valuestring : "";
+    cJSON_Delete(root);
+    if (key.empty()) {
+        return SendOk(req, false, "key 不能为空");
+    }
+    std::string path = "/icons/icon/" + key + ".png";
+    if (unlink(path.c_str()) == 0) {
+        ESP_LOGI(kTag, "icon deleted: %s", key.c_str());
+        return SendOk(req, true, "");
+    }
+    return SendOk(req, false, "文件不存在");
+}
+
 void AdminTask(void*) {
     // 等网络栈起来后再碰 httpd/lwIP，避免 tcpip 未初始化断言
     vTaskDelay(pdMS_TO_TICKS(5000));

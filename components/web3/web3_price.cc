@@ -1,4 +1,5 @@
 #include "web3_internal.h"
+#include "web3_utils.h"
 
 #include <cJSON.h>
 #include <esp_log.h>
@@ -104,10 +105,7 @@ bool IsFiat(const std::string& code) {
     return false;
 }
 
-std::string Lower(std::string s) {
-    for (auto& c : s) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
-    return s;
-}
+
 
 const FeedPreset* FindFeed(const std::string& coin) {
     for (const auto& f : kFeeds) {
@@ -129,34 +127,11 @@ void LoadConfig() {
     nvs_close(handle);
 }
 
-std::string RpcForOracle() {
-    // 优先用已启用的 Ethereum RPC（用户配置）
-    // 这里不直接依赖 evm 内部，只读常见默认；实际请求时也会尝试 fallback。
-    // 通过 NVS rpcs blob 解析太重；用默认+fallback 列表即可。
-    return kEthRpcFallbacks[0];
-}
 
-bool IsHex(const std::string& s) {
-    if (s.size() < 3 || s[0] != '0' || (s[1] != 'x' && s[1] != 'X')) return false;
-    for (size_t i = 2; i < s.size(); i++) {
-        if (!isxdigit(static_cast<unsigned char>(s[i]))) return false;
-    }
-    return true;
-}
 
-bool ParseI64Hex(const std::string& hex, int64_t& out) {
-    if (!IsHex(hex)) return false;
-    // 只取低 63 位，足够价格使用
-    std::string h = hex.substr(2);
-    if (h.empty()) return false;
-    // 过长截取后 16 位
-    if (h.size() > 16) h = h.substr(h.size() - 16);
-    char* end = nullptr;
-    unsigned long long v = strtoull(h.c_str(), &end, 16);
-    if (end == h.c_str()) return false;
-    out = static_cast<int64_t>(v);
-    return true;
-}
+
+
+
 
 bool EthCall(const std::string& rpc, const std::string& to, const std::string& data, std::string& result_hex) {
     std::string body = std::string("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"eth_call\",\"params\":[{\"to\":\"") +
@@ -526,8 +501,12 @@ bool DexHistory(const std::string& token, const std::string& pool, double eth_us
     std::vector<int64_t> cums;
     for (size_t i = 0; i < cnt; i++) {
         std::string w = h.substr(off + 64 + i * 64, 64);
-        unsigned long long low = strtoull(w.substr(48, 16).c_str(), nullptr, 16);
-        cums.push_back(static_cast<int64_t>(low << 8) >> 8);  // int56
+        // int56: 取完整 56 位（跳过高 8 位 padding），正确符号扩展
+        unsigned long long raw56 = strtoull(w.substr(8, 48).c_str(), nullptr, 16);
+        int64_t val = (raw56 & (1ULL << 55))
+            ? static_cast<int64_t>(raw56 | ~((1ULL << 56) - 1))
+            : static_cast<int64_t>(raw56);
+        cums.push_back(val);
     }
 
     std::string t0;
@@ -918,16 +897,11 @@ bool RefreshPrices() {
         }
     }
     // 加载历史（不持锁做 NVS）
-    static bool hist_loaded = false;
-    if (!hist_loaded) {
-        std::map<std::string, std::vector<Sample>> h;
-        {
-            // LoadHistory uses g_history directly; call under lock
-            std::lock_guard<std::mutex> lock(g_mutex);
-            LoadHistory();
-        }
-        hist_loaded = true;
-    }
+    static std::once_flag hist_load_flag;
+    std::call_once(hist_load_flag, []() {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        LoadHistory();
+    });
 
     std::string fiat;
     {
