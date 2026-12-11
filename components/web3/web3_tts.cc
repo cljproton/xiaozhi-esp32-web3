@@ -301,6 +301,8 @@ static bool SynthesizeOnce(const std::string& text, const std::string& voice, in
     esp_websocket_register_events(client, WEBSOCKET_EVENT_ANY, EventHandler, &ctx);
 
     if (esp_websocket_client_start(client) != ESP_OK) {
+        esp_websocket_client_destroy(client);
+        g_ws_client = nullptr;  // start 失败必须重置，否则下次复用坏 client
         err = "websocket start failed";
         return false;
     }
@@ -356,6 +358,9 @@ static bool SynthesizeOnce(const std::string& text, const std::string& voice, in
     // 不调用 destroy，保留连接供下次复用
 
     if (ctx.audio.empty()) {
+        // 无音频：连接可能异常，销毁让下次重试重建
+        esp_websocket_client_destroy(g_ws_client);
+        g_ws_client = nullptr;
         err = "no audio";
         return false;
     }
@@ -376,21 +381,28 @@ bool TtsSynthesizeOgg(const std::string& text, const std::string& voice, int spe
         return false;
     }
 
-    // 重试 3 次：1s, 2s, 4s
-    const int kMaxRetries = 3;
-    const int kRetryDelays[kMaxRetries] = {1000, 2000, 4000};
+    // 多次重试 + 指数退避 + 随机抖动，应对临时性 WebSocket/TLS 失败
+    // 1s, 2s, 4s, 8s, 12s, 12s（总约 39s，避免无限阻塞播报队列）
+    const int kMaxRetries = 6;
+    const int kRetryDelays[kMaxRetries] = {1000, 2000, 4000, 8000, 12000, 12000};
 
     for (int attempt = 0; attempt < kMaxRetries; ++attempt) {
         audio_out.clear();
         err.clear();
         if (SynthesizeOnce(text, voice, speed, audio_out, err)) {
+            if (attempt > 0) {
+                ESP_LOGI(kTag, "tts succeeded on attempt %d", attempt + 1);
+            }
             return true;
         }
-        ESP_LOGW(kTag, "tts attempt %d failed: %s", attempt + 1, err.c_str());
+        ESP_LOGW(kTag, "tts attempt %d/%d failed: %s", attempt + 1, kMaxRetries, err.c_str());
         if (attempt + 1 < kMaxRetries) {
-            vTaskDelay(pdMS_TO_TICKS(kRetryDelays[attempt]));
+            // 加入 ±20% 随机抖动，避免多设备同时重试撞车
+            int jitter = static_cast<int>(esp_random() % (kRetryDelays[attempt] / 5));
+            vTaskDelay(pdMS_TO_TICKS(kRetryDelays[attempt] + jitter));
         }
     }
+    ESP_LOGE(kTag, "tts failed after %d attempts, skip this item", kMaxRetries);
     return false;
 }
 

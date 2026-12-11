@@ -72,18 +72,12 @@ void SpeakerTask(void*) {
         std::string err;
         ESP_LOGI(kTag, "synthesizing news speech (%u chars)", (unsigned)text.size());
         web3::NewsBroadcastConfig cfg = web3::GetNewsBroadcastConfig();
-        bool ok = false;
-        for (int attempt = 0; attempt < 2 && !ok; attempt++) {
-            if (web3::SynthesizeNewsSpeech(text, cfg.voice, cfg.speed, audio, err)) {
-                ok = true;
-            } else {
-                ESP_LOGW(kTag, "tts attempt %d failed: %s", attempt + 1, err.c_str());
-                vTaskDelay(pdMS_TO_TICKS(1000));
-            }
-        }
+        // SynthesizeNewsSpeech 内部已做 6 次重试（指数退避），此处不再嵌套重试
+        // 避免 6×2=12 次导致播报队列阻塞过久
+        bool ok = web3::SynthesizeNewsSpeech(text, cfg.voice, cfg.speed, audio, err);
 
         if (!ok || audio.empty()) {
-            ESP_LOGW(kTag, "tts failed, drop speech");
+            ESP_LOGW(kTag, "tts failed after internal retries, skip this item");
             continue;
         }
 

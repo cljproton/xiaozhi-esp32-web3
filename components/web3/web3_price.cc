@@ -82,6 +82,10 @@ const char* const kEthRpcFallbacks[] = {
     "https://rpc.mevblocker.io",                // MEV保护
     "https://eth.meowrpc.com",                  // 备用
     "https://eth-mainnet.g.alchemy.com/v2/demo", // Alchemy Demo（有限额）
+    "https://rpc.ankr.com/eth",                 // Ankr RPC
+    "https://ethereum.publicnode.com",          // PublicNode 备用
+    "https://eth.rpc.blxrbdn.com",              // bloXroute
+    "https://eth.rpc.blxrbdn.com",              // bloXroute 备用
 };
 
 // Chainlink Feed Registry（Ethereum 主网）：getFeed(base, quote) -> feed 地址
@@ -144,8 +148,8 @@ struct RpcHeaderPair { const char* key; const char* value; };
 static const struct RpcHeaderPair kRpcHeadersArr[] = {
     {"Content-Type", "application/json"},
     {"User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
-    {"Accept", "application/json"},
-    {"Accept-Encoding", "gzip, deflate"}
+    {"Accept", "application/json"}
+    // 不请求 gzip 压缩，避免响应被压缩导致解析失败
 };
 
 bool EthCall(const std::string& rpc, const std::string& to, const std::string& data, std::string& result_hex) {
@@ -159,6 +163,7 @@ bool EthCall(const std::string& rpc, const std::string& to, const std::string& d
         for (const auto& h : kRpcHeadersArr) {
             rpc_headers.emplace_back(h.key, h.value);
         }
+        ESP_LOGD(kTag, "EthCall request to %s: %s", rpc.c_str(), body.c_str());
         if (!web3::HttpRequestWithHeaders(rpc, body, resp, rpc_headers, 15000)) {
             if (attempt < MAX_RETRIES - 1) {
                 vTaskDelay(pdMS_TO_TICKS(1000 * (attempt + 1)));
@@ -168,6 +173,7 @@ bool EthCall(const std::string& rpc, const std::string& to, const std::string& d
         }
         cJSON* root = cJSON_Parse(resp.c_str());
         if (root == nullptr) {
+            ESP_LOGW(kTag, "EthCall: JSON parse failed for %s, resp: %.200s", rpc.c_str(), resp.c_str());
             if (attempt < MAX_RETRIES - 1) {
                 vTaskDelay(pdMS_TO_TICKS(1000 * (attempt + 1)));
                 continue;
@@ -179,6 +185,7 @@ bool EthCall(const std::string& rpc, const std::string& to, const std::string& d
         if (ok) result_hex = result->valuestring;
         cJSON_Delete(root);
         if (ok) return true;
+        ESP_LOGW(kTag, "EthCall: no result for %s, resp: %.100s", rpc.c_str(), resp.c_str());
         if (attempt < MAX_RETRIES - 1) {
             vTaskDelay(pdMS_TO_TICKS(1000 * (attempt + 1)));
         }
