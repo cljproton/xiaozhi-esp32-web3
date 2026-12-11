@@ -103,6 +103,102 @@ Breadboard demo:
   </a>
 </div>
 
+
+## Web3 Vault Feature (New)
+
+XiaoZhi AI now includes **Web3 Vault**, turning your AI device into a blockchain asset viewer:
+
+### Core Features
+
+- **Watch-only Wallet**: No private keys/mnemonics/API keys on device; AI cannot see addresses or keys
+- **Multi-chain Support**: Ethereum, BSC, Polygon, Base, Arbitrum, Optimism — six major chains
+- **35 Pre-configured Tokens**: USDT, USDC, DAI, WETH, WBTC, LINK, UNI, AAVE, STETH and more
+- **Custom Tokens**: Any ERC-20 contract address; auto-fetch symbol/decimals on-chain
+- **On-chain Oracle Pricing**: Pure Chainlink Feeds, works in China without CoinGecko/DexScreener
+- **7-day Price Charts**: Auto backfill on first boot; full-screen charts on display
+- **Token Icons**: jsdelivr CDN fallback + built-in stETH/wstETH icons; fallback to letter badges
+- **Bilingual UI**: Web admin + screen sync Chinese/English switching
+
+### Web Admin Interface
+
+| Login | Dashboard | Wallets | Chains & Tokens | Icon Upload |
+|-------|-----------|---------|-----------------|-------------|
+| ![Login](docs/v1/web3-login.png) | ![Dashboard](docs/v1/web3-dashboard.png) | ![Wallets](docs/v1/web3-wallets.png) | ![Chains](docs/v1/web3-chains.png) | ![Icon Upload](docs/v1/web3-icon-upload.png) |
+
+### Getting Started Guide
+
+#### 1. Hardware Requirements
+- ESP32-S3 dev board (1.54" TFT screen recommended)
+- USB data cable
+- 2.4GHz WiFi network
+
+#### 2. Flash Firmware
+```bash
+# Option 1: Online flasher (recommended for beginners)
+# Visit https://xiaozhi.me/flash
+
+# Option 2: Local build & flash
+git clone --recursive https://github.com/78/xiaozhi-esp32-web3.git
+cd xiaozhi-esp32-web3
+. /path/to/esp-idf/export.sh
+idf.py set-target esp32s3
+idf.py build flash monitor
+```
+
+#### 3. Device Provisioning
+1. Device boots into provisioning mode (QR code/hotspot on screen)
+2. Phone connects to device hotspot `XiaoZhi-xxxx`
+3. Browser opens `http://192.168.4.1` to configure WiFi
+4. Device connects, shows pairing code on screen
+
+#### 4. Web Admin Access
+1. Browser opens `http://<device-ip>:8080`
+2. Username: `web3`, Password: 6-digit pairing code from screen
+3. Enter dashboard, start adding wallets and tokens
+
+#### 5. Add Wallet Address
+1. Click "Wallets" panel → "Add Wallet"
+2. Fill alias (e.g. "Main Wallet") and wallet address
+3. Select chain: Bitcoin or EVM
+4. Click Add; device auto-starts balance sync
+
+#### 6. Add Tokens
+1. Click "Chains & Tokens" → "Add RPC"
+2. Enable desired chains (Ethereum, BSC, Polygon, etc.)
+3. Click "Custom Token" or select preset tokens
+4. Custom token: paste contract address; symbol/decimals auto-fetched
+
+#### 7. Upload Token Icon (Optional)
+1. In token settings click "Upload Icon"
+2. Enter icon key (lowercase symbol, e.g. `pepe`)
+3. Select PNG file (≤50KB), auto crop preview
+4. Click upload; overrides default letter badge
+
+### Web3 Vault User Guide
+
+#### Screen Pages
+- **Info Page**: Device IP, pairing code, safe mode notice
+- **Address Page**: Cycles through all wallet addresses (alias, chain, full address)
+- **Holdings Page**: Single-coin large card (icon, symbol, chain, balance, price, 24h change, 7d chart)
+
+#### Interactions
+| Action | Trigger |
+|--------|---------|
+| Switch wallet | Long press volume key / screen long press |
+| Switch language | Web toggle → screen syncs automatically |
+| Refresh data | Web "Refresh" button / long press BOOT |
+| View pairing code | Long press BOOT key |
+
+#### Troubleshooting
+| Issue | Solution |
+|-------|----------|
+| Price shows "No price" | Check network, wait for next auto-refresh (10 min) |
+| Token icon missing | Check cdn.jsdelivr.net access, or upload icon manually |
+| Balance shows "Refreshing" | Wait for next sync or click "Refresh" on web |
+| Screen shows garbled text | Switch language then reboot, or verify font files |
+
+---
+
 ## Software
 
 ### Firmware Flashing

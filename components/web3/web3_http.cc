@@ -23,4 +23,10 @@ bool HttpPost(const std::string& url, const std::string& body, std::string& resp
     return HttpPool::Instance().Request(url, body, resp);
 }
 
+bool HttpRequestWithHeaders(const std::string& url, const std::string& body, std::string& response,
+                            const std::vector<std::pair<std::string, std::string>>& headers,
+                            int timeout_ms) {
+    return HttpPool::Instance().RequestWithHeaders(url, body, response, headers, timeout_ms);
+}
+
 } // namespace web3

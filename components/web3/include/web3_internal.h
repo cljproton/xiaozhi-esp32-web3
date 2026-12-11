@@ -12,6 +12,10 @@ namespace web3 {
 // 只允许白名单域名，带强制 User-Agent 与 32KB 上限。
 bool HttpGet(const std::string& url, std::string& body);
 bool HttpPost(const std::string& url, const std::string& body, std::string& resp);
+// 带自定义头部的请求
+bool HttpRequestWithHeaders(const std::string& url, const std::string& body, std::string& response,
+                            const std::vector<std::pair<std::string, std::string>>& headers,
+                            int timeout_ms = 8000);
 // 把用户配置过的 RPC origin 加入运行时白名单（只接受 https）。
 void AllowHost(const std::string& url);
 

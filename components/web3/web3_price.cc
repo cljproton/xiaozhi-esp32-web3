@@ -1,5 +1,6 @@
 #include "web3_internal.h"
 #include "web3_utils.h"
+#include "web3_http_pool.h"
 
 #include <cJSON.h>
 #include <esp_log.h>
@@ -18,6 +19,8 @@
 #include <string>
 #include <vector>
 #include <time.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <sys/time.h>
 
 namespace {
@@ -69,11 +72,16 @@ const FeedPreset kFeeds[] = {
 };
 
 // 备用 Ethereum RPC（公开免 key）；按顺序尝试
-// 注意：只有 publicnode 稳定支持批量请求，其它多返回 403
+// 优先级：publicnode(批量) > cloudflare(全球Anycast) > drpc/llamarpc/1rpc/mevblocker/meowrpc/alchemy-demo
 const char* const kEthRpcFallbacks[] = {
-    "https://ethereum-rpc.publicnode.com",
-    "https://cloudflare-eth.com",
-    "https://eth.llamarpc.com",
+    "https://ethereum-rpc.publicnode.com",      // 主用：批量请求稳定
+    "https://cloudflare-eth.com",               // Cloudflare全球Anycast，极稳
+    "https://eth.drpc.org",                     // drpc，支持HTTP/2
+    "https://eth.llamarpc.com",                 // LlamaRPC，免费无限制
+    "https://1rpc.io/eth",                      // 1RPC 隐私优先
+    "https://rpc.mevblocker.io",                // MEV保护
+    "https://eth.meowrpc.com",                  // 备用
+    "https://eth-mainnet.g.alchemy.com/v2/demo", // Alchemy Demo（有限额）
 };
 
 // Chainlink Feed Registry（Ethereum 主网）：getFeed(base, quote) -> feed 地址
@@ -131,20 +139,52 @@ void LoadConfig() {
 
 
 
-bool EthCall(const std::string& rpc, const std::string& to, const std::string& data, std::string& result_hex) {
-    std::string body = std::string("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"eth_call\",\"params\":[{\"to\":\"") +
-                       to + "\",\"data\":\"" + data + "\"},\"latest\"]}";
-    std::string resp;
-    if (!web3::HttpPost(rpc, body, resp)) return false;
-    cJSON* root = cJSON_Parse(resp.c_str());
-    if (root == nullptr) return false;
-    cJSON* result = cJSON_GetObjectItem(root, "result");
-    bool ok = cJSON_IsString(result) && result->valuestring && IsHex(result->valuestring);
-    if (ok) result_hex = result->valuestring;
-    cJSON_Delete(root);
-    return ok;
-}
+// RPC 请求头部配置
+struct RpcHeaderPair { const char* key; const char* value; };
+static const struct RpcHeaderPair kRpcHeadersArr[] = {
+    {"Content-Type", "application/json"},
+    {"User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+    {"Accept", "application/json"},
+    {"Accept-Encoding", "gzip, deflate"}
+};
 
+bool EthCall(const std::string& rpc, const std::string& to, const std::string& data, std::string& result_hex) {
+    constexpr int MAX_RETRIES = 3;
+    for (int attempt = 0; attempt < MAX_RETRIES; ++attempt) {
+                std::string body = R"({"jsonrpc":"2.0","id":1,"method":"eth_call","params":[{"to":")" + to + R"(","data":")" + data + R"("},"latest"}]})";
+        std::string resp;
+        // 使用带头部的请求，添加完整浏览器头部防 403/429
+        // 使用全局静态数组避免重复定义
+        std::vector<std::pair<std::string, std::string>> rpc_headers;
+        for (const auto& h : kRpcHeadersArr) {
+            rpc_headers.emplace_back(h.key, h.value);
+        }
+        if (!web3::HttpRequestWithHeaders(rpc, body, resp, rpc_headers, 15000)) {
+            if (attempt < MAX_RETRIES - 1) {
+                vTaskDelay(pdMS_TO_TICKS(1000 * (attempt + 1)));
+                continue;
+            }
+            return false;
+        }
+        cJSON* root = cJSON_Parse(resp.c_str());
+        if (root == nullptr) {
+            if (attempt < MAX_RETRIES - 1) {
+                vTaskDelay(pdMS_TO_TICKS(1000 * (attempt + 1)));
+                continue;
+            }
+            return false;
+        }
+        cJSON* result = cJSON_GetObjectItem(root, "result");
+        bool ok = cJSON_IsString(result) && result->valuestring && IsHex(result->valuestring);
+        if (ok) result_hex = result->valuestring;
+        cJSON_Delete(root);
+        if (ok) return true;
+        if (attempt < MAX_RETRIES - 1) {
+            vTaskDelay(pdMS_TO_TICKS(1000 * (attempt + 1)));
+        }
+    }
+    return false;
+}
 bool EthCallFirstRpc(const std::string& to, const std::string& data, std::string& result_hex) {
     for (const char* rpc : kEthRpcFallbacks) {
         web3::AllowHost(rpc);

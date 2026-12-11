@@ -187,6 +187,69 @@ bool HttpPool::Request(const std::string& url, const std::string& body, std::str
     return ok;
 }
 
+bool HttpPool::RequestWithHeaders(const std::string& url, const std::string& body, std::string& response,
+                                  const std::vector<std::pair<std::string, std::string>>& headers,
+                                  int timeout_ms) {
+    if (!HostAllowed(url)) {
+        ESP_LOGE(kTag, "blocked non-whitelisted url");
+        return false;
+    }
+
+    std::string origin = OriginOf(url);
+    if (origin.empty()) return false;
+
+    auto* entry = GetOrCreateClient(origin, url);
+    if (!entry) return false;
+
+    // 配置请求
+    esp_http_client_set_url(entry->handle, url.c_str());
+    if (!body.empty()) {
+        esp_http_client_set_method(entry->handle, HTTP_METHOD_POST);
+        esp_http_client_set_post_field(entry->handle, body.data(), body.size());
+        esp_http_client_set_header(entry->handle, "Content-Type", "application/json");
+    } else {
+        esp_http_client_set_method(entry->handle, HTTP_METHOD_GET);
+        esp_http_client_delete_header(entry->handle, "Content-Type");
+    }
+    // 设置自定义头部
+    for (const auto& h : headers) {
+        esp_http_client_set_header(entry->handle, h.first.c_str(), h.second.c_str());
+    }
+    esp_http_client_set_timeout_ms(entry->handle, timeout_ms);
+
+    std::string resp_buf;
+    auto collect = [&](const char* data, int len) -> bool {
+        if (resp_buf.size() + len > kMaxBody) return false;
+        resp_buf.append(data, len);
+        return true;
+    };
+
+    esp_err_t err = esp_http_client_open(entry->handle, 0);
+    bool ok = false;
+    if (err == ESP_OK) {
+        (void)esp_http_client_fetch_headers(entry->handle);
+        int status = esp_http_client_get_status_code(entry->handle);
+        char buffer[2048];
+        while (true) {
+            int read = esp_http_client_read(entry->handle, buffer, sizeof(buffer));
+            if (read <= 0) break;
+            if (!collect(buffer, read)) { err = ESP_FAIL; break; }
+        }
+        esp_http_client_close(entry->handle);
+        if (err == ESP_OK && status == 200 && !resp_buf.empty()) {
+            response.swap(resp_buf);
+            ok = true;
+        } else {
+            ESP_LOGW(kTag, "request err=%d status=%d len=%u", (int)err, status, (unsigned)resp_buf.size());
+        }
+    } else {
+        ESP_LOGW(kTag, "http open failed: %s", esp_err_to_name(err));
+    }
+
+    ReleaseClient(entry, ok);
+    return ok;
+}
+
 void HttpPool::CloseAll() {
     std::lock_guard<std::mutex> lock(mutex_);
     for (auto& [_, entry] : clients_) {

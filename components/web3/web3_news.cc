@@ -278,12 +278,29 @@ void LoadCfgLocked() {
 namespace web3 {
 
 bool RefreshNews() {
+    // 金色财经：添加完整浏览器头部防 403/400
+    std::vector<std::pair<std::string, std::string>> jinse_headers = {
+        {"User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"},
+        {"Accept", "application/json, text/plain, */*"},
+        {"Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8"},
+        {"Referer", "https://www.jinse.com/"},
+        {"Origin", "https://www.jinse.com"}
+    };
     std::string body;
-    if (HttpGet("https://api.jinse.com.cn/noah/v2/lives?limit=10&reading=false&source=web&flag=up&id=0&category=0", body)) {
+    if (HttpRequestWithHeaders("https://api.jinse.com.cn/noah/v2/lives?limit=10&reading=false&source=web&flag=up&id=0&category=0", "", body, jinse_headers)) {
         Store("金色财经", ParseJinse(body));
     }
     body.clear();
-    if (HttpGet("https://web-api.odaily.news/newsflash/page?page=1&size=10", body)) {
+    // Odaily：添加完整浏览器头部
+    std::vector<std::pair<std::string, std::string>> odaily_headers = {
+        {"User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"},
+        {"Accept", "application/json, text/plain, */*"},
+        {"Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8"},
+        {"Referer", "https://www.odaily.news/"},
+        {"Origin", "https://www.odaily.news"}
+    };
+    body.clear();
+    if (HttpRequestWithHeaders("https://web-api.odaily.news/newsflash/page?page=1&size=10", "", body, odaily_headers)) {
         Store("Odaily", ParseOdaily(body));
     }
 

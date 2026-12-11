@@ -221,6 +221,8 @@ void EventHandler(void* arg, esp_event_base_t, int32_t event, void* data) {
 namespace web3 {
 
 // 内部单次合成（无重试）
+// 内部单次合成（无重试）
+// 内部单次合成（无重试）
 static bool SynthesizeOnce(const std::string& text, const std::string& voice, int speed,
                            std::string& audio_out, std::string& err) {
     audio_out.clear();
@@ -249,35 +251,56 @@ static bool SynthesizeOnce(const std::string& text, const std::string& voice, in
              "&ConnectionId=%s&Sec-MS-GEC=%s&Sec-MS-GEC-Version=2-143.0.3650.75",
              MakeUuid4Hex().c_str(), token);
 
-    esp_websocket_client_config_t cfg = {};
-    cfg.uri = url;
-    cfg.disable_auto_reconnect = true;
-    cfg.buffer_size = 4096;
-    cfg.network_timeout_ms = 8000;
-    cfg.crt_bundle_attach = esp_crt_bundle_attach;
-    cfg.task_stack = 6144;
-    cfg.user_agent =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0";
+    // 复用 WebSocket 连接避免频繁 TLS 握手
+    static esp_websocket_client_handle_t g_ws_client = nullptr;
+    static std::string g_ws_url;
+    std::string url_str(url);
+
+    if (g_ws_client != nullptr && g_ws_url != url_str) {
+        esp_websocket_client_close(g_ws_client, pdMS_TO_TICKS(1000));
+        esp_websocket_client_destroy(g_ws_client);
+        g_ws_client = nullptr;
+    }
+
+    if (g_ws_client == nullptr) {
+        esp_websocket_client_config_t cfg = {};
+        cfg.uri = url_str.c_str();
+        cfg.disable_auto_reconnect = false;  // 启用自动重连
+        cfg.buffer_size = 4096;
+        cfg.network_timeout_ms = 8000;
+        cfg.crt_bundle_attach = esp_crt_bundle_attach;
+        cfg.task_stack = 6144;
+        cfg.user_agent =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0";
+        g_ws_client = esp_websocket_client_init(&cfg);
+        if (g_ws_client == nullptr) {
+            err = "init websocket failed";
+            return false;
+        }
+        g_ws_url = url_str;
+        esp_websocket_client_append_header(g_ws_client, "Origin",
+                                           "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold");
+        esp_websocket_client_append_header(g_ws_client, "Pragma", "no-cache");
+        esp_websocket_client_append_header(g_ws_client, "Cache-Control", "no-cache");
+        esp_websocket_client_append_header(g_ws_client, "Accept-Encoding", "gzip, deflate, br, zstd");
+        esp_websocket_client_append_header(g_ws_client, "Accept-Language", "en-US,en;q=0.9");
+        std::string cookie = "muid=" + MakeUuid4HexUpper() + ";";
+        esp_websocket_client_append_header(g_ws_client, "Cookie", cookie.c_str());
+    } else {
+        // 复用时更新 URL
+        esp_websocket_client_set_uri(g_ws_client, url_str.c_str());
+    }
+
+    // 确保 SNI 正确（speech.platform.bing.com）
+    // ESP-IDF websocket client 通过 uri 自动设置 SNI，确保 uri 包含正确的 host
+    // 已在 cfg.uri 中包含正确的 host: speech.platform.bing.com
 
     Ctx ctx;
-    esp_websocket_client_handle_t client = esp_websocket_client_init(&cfg);
-    if (client == nullptr) {
-        err = "init websocket failed";
-        return false;
-    }
-    esp_websocket_client_append_header(client, "Origin",
-                                       "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold");
-    esp_websocket_client_append_header(client, "Pragma", "no-cache");
-    esp_websocket_client_append_header(client, "Cache-Control", "no-cache");
-    esp_websocket_client_append_header(client, "Accept-Encoding", "gzip, deflate, br, zstd");
-    esp_websocket_client_append_header(client, "Accept-Language", "en-US,en;q=0.9");
-    std::string cookie = "muid=" + MakeUuid4HexUpper() + ";";
-    esp_websocket_client_append_header(client, "Cookie", cookie.c_str());
+    esp_websocket_client_handle_t client = g_ws_client;
     esp_websocket_register_events(client, WEBSOCKET_EVENT_ANY, EventHandler, &ctx);
 
     if (esp_websocket_client_start(client) != ESP_OK) {
-        esp_websocket_client_destroy(client);
         err = "websocket start failed";
         return false;
     }
@@ -290,6 +313,7 @@ static bool SynthesizeOnce(const std::string& text, const std::string& voice, in
     if (!ctx.connected) {
         esp_websocket_client_close(client, pdMS_TO_TICKS(1000));
         esp_websocket_client_destroy(client);
+        g_ws_client = nullptr;  // 连接失败，下次重建
         err = "websocket connect timeout";
         return false;
     }
@@ -327,8 +351,9 @@ static bool SynthesizeOnce(const std::string& text, const std::string& voice, in
         }
     }
 
-    esp_websocket_client_close(client, pdMS_TO_TICKS(1000));
-    esp_websocket_client_destroy(client);
+    // 复用连接：不销毁 client，仅关闭当前流
+    esp_websocket_client_close(g_ws_client, pdMS_TO_TICKS(1000));
+    // 不调用 destroy，保留连接供下次复用
 
     if (ctx.audio.empty()) {
         err = "no audio";
@@ -338,7 +363,6 @@ static bool SynthesizeOnce(const std::string& text, const std::string& voice, in
     ESP_LOGI(kTag, "tts ok %u bytes", (unsigned)audio_out.size());
     return true;
 }
-
 bool TtsSynthesizeOgg(const std::string& text, const std::string& voice, int speed,
                       std::string& audio_out, std::string& err) {
     if (text.empty()) { err = "文本为空"; return false; }
