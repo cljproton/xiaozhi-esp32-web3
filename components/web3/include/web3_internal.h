@@ -53,7 +53,7 @@ std::vector<NewsItem> ConsumePendingNews();  // 返回并清空待播报的新�
 std::string BuildNewsDigest(const std::vector<NewsItem>& items, size_t max_items);
 NewsBroadcastConfig LoadNewsBroadcastConfig();
 bool SaveNewsBroadcastConfig(const NewsBroadcastConfig& cfg);
-void NotifyNewsText(const std::string& text);
+void NotifyNewsText(const std::string& text, bool high_priority);
 
 // EVM 多链：RPC + 代币配置与余额
 struct RpcConfig {

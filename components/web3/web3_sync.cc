@@ -27,21 +27,19 @@ void SpeakItems(const std::vector<web3::NewsItem>& items, bool digest) {
         return;
     }
     if (digest) {
-        // 摘要模式：汇总间隔内所有消息，不限制数量
+        // 定时汇总 = 低优先级，不插队，不影响实时快讯
         std::string text = "新闻汇总。";
         text += web3::BuildNewsDigest(items, SIZE_MAX);
         if (!text.empty()) {
-            ESP_LOGI(kTag, "news speak digest (%u items)", (unsigned)items.size());
-            web3::NotifyNewsText(text);
+            ESP_LOGI(kTag, "news speak digest (%u items, low priority)", (unsigned)items.size());
+            web3::NotifyNewsText(text, false);
         }
     } else {
-        // 实时模式：逐条播报，每条包含标题+完整内容
-        // 播放端（web3_speaker）串行处理：合成→播放→等播放结束，再取下一条，
-        // 这里只负责入队，不丢任何一条。
+        // 实时快讯 = 高优先级，插队到播报队列头部
         for (const auto& item : items) {
             std::string text = "快讯：" + item.source + "。" + item.text;
-            ESP_LOGI(kTag, "news speak realtime: %s", item.source.c_str());
-            web3::NotifyNewsText(text);
+            ESP_LOGI(kTag, "news speak realtime: %s (high priority)", item.source.c_str());
+            web3::NotifyNewsText(text, true);
         }
     }
 }

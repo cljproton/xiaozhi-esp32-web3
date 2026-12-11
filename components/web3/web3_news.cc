@@ -38,7 +38,7 @@ std::vector<std::string> g_seen;  // "source:id"
 std::vector<web3::NewsItem> g_pending;
 web3::NewsBroadcastConfig g_cfg;
 bool g_cfg_loaded = false;
-std::function<void(const std::string&)> g_speaker;
+std::function<void(const std::string&, bool)> g_speaker;
 
 std::string SeenKey(const std::string& source, const std::string& id) {
     return source + ":" + id;
@@ -85,6 +85,17 @@ std::string JsonString(cJSON* obj, const char* key) {
     return "";
 }
 
+constexpr const char* kNvsJinseCursorKey = "jinse_cur";
+
+// 从金色财经响应中提取 top_id（增量游标）
+static std::string ParseJinseTopId(const std::string& body) {
+    cJSON* root = cJSON_Parse(body.c_str());
+    if (root == nullptr) return "";
+    std::string id = JsonString(root, "top_id");
+    cJSON_Delete(root);
+    return id;
+}
+
 std::vector<Item> ParseJinse(const std::string& body) {
     std::vector<Item> items;
     cJSON* root = cJSON_Parse(body.c_str());
@@ -112,10 +123,37 @@ std::vector<Item> ParseJinse(const std::string& body) {
     return items;
 }
 
+// 去除 HTML 标签（Odaily content 为 HTML 格式）
+static std::string StripHtml(const std::string& html) {
+    std::string out;
+    out.reserve(html.size());
+    bool in_tag = false;
+    for (size_t i = 0; i < html.size(); ++i) {
+        char c = html[i];
+        if (c == '<') { in_tag = true; continue; }
+        if (c == '>') { in_tag = false; continue; }
+        if (!in_tag) {
+            // 处理常见 HTML 实体
+            if (html.compare(i, 5, "&nbsp;") == 0) { out += ' '; i += 4; continue; }
+            if (html.compare(i, 4, "&amp;") == 0) { out += '&'; i += 3; continue; }
+            if (html.compare(i, 4, "&lt;") == 0) { out += '<'; i += 3; continue; }
+            if (html.compare(i, 4, "&gt;") == 0) { out += '>'; i += 3; continue; }
+            out += c;
+        }
+    }
+    return out;
+}
+
 std::vector<Item> ParseOdaily(const std::string& body) {
     std::vector<Item> items;
     cJSON* root = cJSON_Parse(body.c_str());
     if (root == nullptr) {
+        return items;
+    }
+    // 校验官方 API 响应状态
+    cJSON* code = cJSON_GetObjectItem(root, "code");
+    if (!cJSON_IsNumber(code) || code->valueint != 200) {
+        cJSON_Delete(root);
         return items;
     }
     cJSON* data = cJSON_GetObjectItem(root, "data");
@@ -127,10 +165,23 @@ std::vector<Item> ParseOdaily(const std::string& body) {
             if (!cJSON_IsString(title) || title->valuestring[0] == '\0') {
                 continue;
             }
+            // 标题 + 正文（去 HTML 标签），正文过长时截断
+            std::string text = NormalizeText(title->valuestring);
+            cJSON* content = cJSON_GetObjectItem(item_json, "content");
+            if (cJSON_IsString(content) && content->valuestring[0] != '\0') {
+                std::string body = NormalizeText(StripHtml(content->valuestring));
+                if (!body.empty()) {
+                    // 避免正文重复标题前缀 "Odaily星球日报讯"
+                    size_t p = body.find("讯 ");
+                    if (p != std::string::npos && p < 20) body = body.substr(p + 2);
+                    if (body.size() > 200) body.resize(200);
+                    text += "。" + body;
+                }
+            }
             Item item;
             item.source = "Odaily";
             item.id = JsonString(item_json, "id");
-            item.text = NormalizeText(title->valuestring);
+            item.text = text;
             items.push_back(item);
         }
     }
@@ -287,8 +338,17 @@ bool RefreshNews() {
         {"Origin", "https://www.jinse.com"}
     };
     std::string body;
-    if (HttpRequestWithHeaders("https://api.jinse.com.cn/noah/v2/lives?limit=10&reading=false&source=web&flag=up&id=0&category=0", "", body, jinse_headers)) {
+    // 增量游标：用上次 top_id 请求，只拉新快讯；首次用 0 拉全量
+    std::string cursor = NvsGet(kNvsJinseCursorKey, 32);
+    if (cursor.empty() || cursor.size() > 20) cursor = "0";
+    std::string jinse_url = "https://api.jinse.com.cn/noah/v2/lives?limit=10&reading=false&source=web&flag=up&id=" + cursor + "&category=0";
+    if (HttpRequestWithHeaders(jinse_url, "", body, jinse_headers)) {
+        std::string top_id = ParseJinseTopId(body);
         Store("金色财经", ParseJinse(body));
+        if (!top_id.empty()) {
+            NvsSet(kNvsJinseCursorKey, top_id);  // 保存游标供下次增量拉取
+            ESP_LOGI(kTag, "jinse cursor: %s -> %s", cursor.c_str(), top_id.c_str());
+        }
     }
     body.clear();
     // Odaily：添加完整浏览器头部
@@ -300,7 +360,10 @@ bool RefreshNews() {
         {"Origin", "https://www.odaily.news"}
     };
     body.clear();
-    if (HttpRequestWithHeaders("https://web-api.odaily.news/newsflash/page?page=1&size=10", "", body, odaily_headers)) {
+    // 官方 REST API：根据界面语言选择 lang，返回标题+正文
+    std::string odaily_lang = (web3::LangCode() && std::string(web3::LangCode()) == "en") ? "en" : "zh-cn";
+    std::string odaily_url = "https://api.odaily.news/api/v1/newsflash?page=1&size=10&lang=" + odaily_lang;
+    if (HttpRequestWithHeaders(odaily_url, "", body, odaily_headers)) {
         Store("Odaily", ParseOdaily(body));
     }
 
@@ -453,7 +516,7 @@ bool SetNewsBroadcastConfig(const NewsBroadcastConfig& cfg, std::string& err) {
     return true;
 }
 
-void SetNewsSpeaker(std::function<void(const std::string& text)> cb) {
+void SetNewsSpeaker(std::function<void(const std::string& text, bool high_priority)> cb) {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_speaker = std::move(cb);
 }
@@ -463,14 +526,14 @@ bool SynthesizeNewsSpeech(const std::string& text, std::string& ogg, std::string
     return TtsSynthesizeOgg(text, cfg.voice, cfg.speed, ogg, err);
 }
 
-void NotifyNewsText(const std::string& text) {
-    std::function<void(const std::string&)> cb;
+void NotifyNewsText(const std::string& text, bool high_priority) {
+    std::function<void(const std::string&, bool)> cb;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         cb = g_speaker;
     }
     if (cb && !text.empty()) {
-        cb(text);
+        cb(text, high_priority);
     }
 }
 

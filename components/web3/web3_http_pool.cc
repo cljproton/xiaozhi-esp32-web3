@@ -28,6 +28,7 @@ bool HostAllowed(const std::string& url) {
     static const char* const kAllowedPrefixes[] = {
         "https://api.jinse.com.cn/",
         "https://web-api.odaily.news/",
+        "https://api.odaily.news/",
         "https://mempool.space/",
         "https://cdn.jsdelivr.net/",
     };
