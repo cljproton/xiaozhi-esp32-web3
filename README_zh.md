@@ -114,7 +114,7 @@
 - **多链支持**：Ethereum、BSC、Polygon、Base、Arbitrum、Optimism 六大主流公链
 - **35 种预置代币**：USDT、USDC、DAI、WETH、WBTC、LINK、UNI、AAVE、STETH 等主流资产一键添加
 - **自定义代币**：支持任意 ERC-20 合约地址，自动链上获取 symbol/decimals
-- **链上预言机定价**：完全走 Chainlink Feed，国内网络可用，无需 CoinGecko/DexScreener
+- **链上预言机定价**：完全走 Chainlink Feed，全球网络可用，无需 CoinGecko/DexScreener
 - **7 天走势图**：首启自动回填历史数据，屏幕完整显示价格曲线
 - **代币图标**：jsdelivr CDN 兜底 + 内置 stETH/wstETH 图标，无图标自动回退字母徽标
 - **中英双语**：Web 管理页与屏幕同步切换中英文

@@ -114,7 +114,7 @@ XiaoZhi AI now includes **Web3 Vault**, turning your AI device into a blockchain
 - **Multi-chain Support**: Ethereum, BSC, Polygon, Base, Arbitrum, Optimism — six major chains
 - **35 Pre-configured Tokens**: USDT, USDC, DAI, WETH, WBTC, LINK, UNI, AAVE, STETH and more
 - **Custom Tokens**: Any ERC-20 contract address; auto-fetch symbol/decimals on-chain
-- **On-chain Oracle Pricing**: Pure Chainlink Feeds, works in China without CoinGecko/DexScreener
+- **On-chain Oracle Pricing**: Pure Chainlink Feeds, works globally without CoinGecko/DexScreener
 - **7-day Price Charts**: Auto backfill on first boot; full-screen charts on display
 - **Token Icons**: jsdelivr CDN fallback + built-in stETH/wstETH icons; fallback to letter badges
 - **Bilingual UI**: Web admin + screen sync Chinese/English switching
