@@ -32,14 +32,15 @@ void SpeakItems(const std::vector<web3::NewsItem>& items, bool digest) {
         text += web3::BuildNewsDigest(items, SIZE_MAX);
         if (!text.empty()) {
             ESP_LOGI(kTag, "news speak digest (%u items, low priority)", (unsigned)items.size());
-            web3::NotifyNewsText(text, false);
+            web3::NotifyNewsText(text, false, items.empty() ? 0 : items.front().publish_ms);
         }
     } else {
         // 实时快讯 = 高优先级，插队到播报队列头部
         for (const auto& item : items) {
             std::string text = "快讯：" + item.source + "。" + item.text;
-            ESP_LOGI(kTag, "news speak realtime: %s (high priority)", item.source.c_str());
-            web3::NotifyNewsText(text, true);
+            ESP_LOGI(kTag, "news speak realtime: %s (high priority) pub_ms=%lld",
+                     item.source.c_str(), (long long)item.publish_ms);
+            web3::NotifyNewsText(text, true, item.publish_ms);
         }
     }
 }

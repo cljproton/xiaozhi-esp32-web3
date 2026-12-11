@@ -1223,7 +1223,7 @@ esp_err_t HandleTtsTest(httpd_req_t* req) {
         return SendOk(req, false, "文本不能为空");
     }
     // SpeakerTask synthesizes once; synthesizing here too would waste a request.
-    web3::NotifyNewsText("TTS测试：" + text, true);
+    web3::NotifyNewsText("TTS测试：" + text, true, 0);
     return SendOk(req, true, "");
 }
 

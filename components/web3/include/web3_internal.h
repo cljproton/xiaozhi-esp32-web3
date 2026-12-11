@@ -46,6 +46,7 @@ struct NewsItem {
     std::string source;
     std::string id;
     std::string text;
+    int64_t publish_ms = 0;  // 新闻发布时间戳(ms)，用于端到端延迟测量
 };
 bool RefreshNews();
 std::string NewsJson();
@@ -53,7 +54,7 @@ std::vector<NewsItem> ConsumePendingNews();  // 返回并清空待播报的新�
 std::string BuildNewsDigest(const std::vector<NewsItem>& items, size_t max_items);
 NewsBroadcastConfig LoadNewsBroadcastConfig();
 bool SaveNewsBroadcastConfig(const NewsBroadcastConfig& cfg);
-void NotifyNewsText(const std::string& text, bool high_priority);
+void NotifyNewsText(const std::string& text, bool high_priority, int64_t publish_ms = 0);
 
 // EVM 多链：RPC + 代币配置与余额
 struct RpcConfig {

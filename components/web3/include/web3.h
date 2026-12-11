@@ -78,7 +78,7 @@ NewsBroadcastConfig GetNewsBroadcastConfig();
 bool SetNewsBroadcastConfig(const NewsBroadcastConfig& cfg, std::string& err);
 
 // 有新新闻需要朗读时回调（由 web3_sync 任务触发；回调应自行异步/排队）
-void SetNewsSpeaker(std::function<void(const std::string& text, bool high_priority)> cb);
+void SetNewsSpeaker(std::function<void(const std::string& text, bool high_priority, int64_t publish_ms)> cb);
 
 // 把文本合成为 OGG/Opus（Edge TTS）。供主侧桥接调用。
 bool SynthesizeNewsSpeech(const std::string& text, const std::string& voice, int speed, std::string& audio, std::string& err);

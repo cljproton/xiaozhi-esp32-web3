@@ -26,6 +26,7 @@ struct SpeakItem {
     std::string text;
     bool high_priority = false;
     int64_t enqueue_ms = 0;
+    int64_t publish_ms = 0;  // 新闻发布时间，用于 E2E 延迟
 };
 
 std::mutex g_mutex;
@@ -36,9 +37,13 @@ TaskHandle_t g_task = nullptr;
 // 高优取头，低优取尾（高优总是先播）
 bool TakeNext(SpeakItem& out) {
     std::lock_guard<std::mutex> lock(g_mutex);
+    int64_t now = esp_timer_get_time() / 1000;
+    int depth = (int)g_queue.size();
     // 先找高优先级项（从头部）
     for (auto it = g_queue.begin(); it != g_queue.end(); ++it) {
         if (it->high_priority) {
+            ESP_LOGI(kTag, "[WEB3_METRIC] dequeue prio=%d wait_ms=%lld depth=%d",
+                     1, (long long)(now - it->enqueue_ms), depth);
             out = std::move(*it);
             g_queue.erase(it);
             return true;
@@ -46,6 +51,8 @@ bool TakeNext(SpeakItem& out) {
     }
     // 无高优则取低优（从头部，FIFO）
     if (!g_queue.empty()) {
+        ESP_LOGI(kTag, "[WEB3_METRIC] dequeue prio=%d wait_ms=%lld depth=%d",
+                 0, (long long)(now - g_queue.front().enqueue_ms), depth);
         out = std::move(g_queue.front());
         g_queue.pop_front();
         return true;
@@ -64,7 +71,7 @@ bool DropExpiredLocked() {
     size_t before = g_queue.size();
     for (auto it = g_queue.begin(); it != g_queue.end();) {
         if (now - it->enqueue_ms > kSpeechTtlMs) {
-            ESP_LOGW(kTag, "speech expired (%.1f min), drop", (now - it->enqueue_ms) / 60000.0);
+            ESP_LOGW(kTag, "[WEB3_METRIC] drop reason=ttl prio=%d age_ms=%lld", it->high_priority ? 1 : 0, (long long)(now - it->enqueue_ms));
             it = g_queue.erase(it);
         } else {
             ++it;
@@ -104,7 +111,8 @@ void SpeakerTask(void*) {
         if (app.GetDeviceState() != kDeviceStateIdle) {
             int64_t now = esp_timer_get_time() / 1000;
             if (now - item.enqueue_ms > kSpeechTtlMs) {
-                ESP_LOGW(kTag, "device busy too long, drop expired speech");
+                ESP_LOGW(kTag, "[WEB3_METRIC] drop reason=busy_expired prio=%d age_ms=%lld",
+                         item.high_priority ? 1 : 0, (long long)(now - item.enqueue_ms));
                 continue;
             }
             ESP_LOGI(kTag, "device busy, requeue speech");
@@ -120,10 +128,14 @@ void SpeakerTask(void*) {
                  (unsigned)item.text.size(), item.high_priority ? "realtime" : "digest");
         web3::NewsBroadcastConfig cfg = web3::GetNewsBroadcastConfig();
         // SynthesizeNewsSpeech 内部已做 6 次重试（指数退避），此处不再嵌套重试
+        int64_t tts_start = esp_timer_get_time() / 1000;
         bool ok = web3::SynthesizeNewsSpeech(item.text, cfg.voice, cfg.speed, audio, err);
-
-        if (!ok || audio.empty()) {
-            ESP_LOGW(kTag, "tts failed after retries, skip this item");
+        int64_t tts_dur = esp_timer_get_time() / 1000 - tts_start;
+        if (ok && !audio.empty()) {
+            ESP_LOGI(kTag, "[WEB3_METRIC] tts ok dur_ms=%lld bytes=%u",
+                     (long long)tts_dur, (unsigned)audio.size());
+        } else {
+            ESP_LOGW(kTag, "[WEB3_METRIC] drop reason=tts_fail dur_ms=%lld", (long long)tts_dur);
             continue;
         }
 
@@ -131,7 +143,8 @@ void SpeakerTask(void*) {
         if (app.GetDeviceState() != kDeviceStateIdle) {
             int64_t now = esp_timer_get_time() / 1000;
             if (now - item.enqueue_ms > kSpeechTtlMs) {
-                ESP_LOGW(kTag, "device became busy too long, drop expired speech");
+                ESP_LOGW(kTag, "[WEB3_METRIC] drop reason=busy2_expired prio=%d age_ms=%lld",
+                         item.high_priority ? 1 : 0, (long long)(now - item.enqueue_ms));
                 continue;
             }
             ESP_LOGI(kTag, "device became busy, requeue speech");
@@ -141,6 +154,11 @@ void SpeakerTask(void*) {
             continue;
         }
 
+        int64_t play_at = esp_timer_get_time() / 1000;
+        int64_t e2e = (item.publish_ms > 0) ? (play_at - item.publish_ms) : -1;
+        ESP_LOGI(kTag, "[WEB3_METRIC] play_start prio=%d text_len=%u e2e_ms=%lld age_ms=%lld",
+                 item.high_priority ? 1 : 0, (unsigned)item.text.size(),
+                 (long long)e2e, (long long)(play_at - item.enqueue_ms));
         app.GetAudioService().PlaySound(std::string_view(audio.data(), audio.size()));
         // 非抢占：当前条播完再播下一条（即使高优到达也不打断音频）
         if (!WaitPlaybackIdle(60)) {
@@ -158,13 +176,14 @@ void StartWeb3NewsSpeaker() {
     g_sem = xSemaphoreCreateBinary();
     xTaskCreate(SpeakerTask, "web3_tts", 12288, nullptr, 3, &g_task);
 
-    web3::SetNewsSpeaker([](const std::string& text, bool high_priority) {
+    web3::SetNewsSpeaker([](const std::string& text, bool high_priority, int64_t publish_ms) {
         if (text.empty()) {
             return;
         }
         SpeakItem item;
         item.text = text;
         item.high_priority = high_priority;
+        item.publish_ms = publish_ms;
         item.enqueue_ms = esp_timer_get_time() / 1000;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
@@ -182,6 +201,12 @@ void StartWeb3NewsSpeaker() {
             } else {
                 g_queue.push_back(std::move(item));
             }
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            ESP_LOGI(kTag, "[WEB3_METRIC] enqueue prio=%d depth=%d text_len=%u e2e_ms=%lld",
+                     high_priority ? 1 : 0, (int)g_queue.size(), (unsigned)text.size(),
+                     (long long)(publish_ms > 0 ? (esp_timer_get_time() / 1000 - publish_ms) : -1));
         }
         if (g_sem != nullptr) {
             xSemaphoreGive(g_sem);
