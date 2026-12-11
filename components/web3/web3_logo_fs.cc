@@ -194,7 +194,7 @@ bool WriteEmbeddedIcon(const std::string& key) {
     return false;
 }
 
-// 自定义代币：按 symbol 从 jsdelivr 的 cryptocurrency-icons 取图（国内可达）
+// 自定义代币：按 symbol 从 jsdelivr 的 cryptocurrency-icons 取图（全球可达）
 void FetchCustomIconTask(void* arg) {
     std::string sym = *static_cast<std::string*>(arg);
     delete static_cast<std::string*>(arg);

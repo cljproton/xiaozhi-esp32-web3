@@ -3,6 +3,6 @@ idf_component_register(
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "${CMAKE_CURRENT_LIST_DIR}/../../managed_components/lvgl__lvgl/src/libs/lodepng"
     REQUIRES esp_http_client joltwallet__littlefs esp_http_server esp_websocket_client cjson nvs_flash mbedtls esp_timer esp_hw_support freertos esp_netif lwip lvgl
-    # 国内可达的公开图标库里没有的代币，直接内置（48x48 PNG）
+    # 全球可达的公开图标库里没有的代币，直接内置（48x48 PNG）
     EMBED_FILES "icons/steth.png" "icons/wsteth.png"
 )

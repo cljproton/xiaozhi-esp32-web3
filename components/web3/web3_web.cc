@@ -347,7 +347,7 @@ const L = {
     lbl_scrpg: "屏幕翻页间隔（秒，默认 5）",
     meta_scrpg: "持仓/地址页自动翻页；翻到最后会回到第一页。",
     lbl_colors: "涨跌颜色（持仓页 24h%）",
-    rb_cn: "红涨绿跌 (中国)", rb_us: "绿涨红跌 (国际)",
+    rb_cn: "红涨绿跌 (CN)", rb_us: "绿涨红跌 (国际)",
     btn_save_screen: "保存屏幕设置", btn_save_colors: "保存颜色",
     lbl_lang: "语言 / Language",
     lbl_pin: "管理页配对码（6 位数字）", meta_pin: "改码后屏幕不再显示配对码；若忘记可从串口日志找回。",

@@ -395,7 +395,7 @@ void BackfillHistory(const std::string& coin, const std::string& feed, const Rou
 }
 
 // ===== 无 Chainlink feed 的代币：链上兜底报价 =====
-// 只走用户配置的 RPC，不依赖境外 HTTP 行情接口（CoinGecko/DexScreener 在国内不可达）
+// 只走用户配置的 RPC，不依赖境外 HTTP 行情接口（CoinGecko/DexScreener 在某些地区不可达）
 
 // Uniswap V3（Ethereum 主网）
 constexpr const char* kUniFactory = "0x1F98431c8aD98523631AE4a59f267346ea31F984";
